@@ -10,8 +10,10 @@ import {
   Menu,
   ChevronLeft,
   Wallet,
+  Upload,
 } from 'lucide-react';
 import { NewTransactionModal } from '../../features/transactions/NewTransactionModal';
+import { ImportExtratoModal } from '../../features/transactions/ImportExtratoModal';
 import { useCreateTransaction } from '../../../application/hooks/useTransactions';
 import { useFilterOptions } from '../../../application/hooks/useTransactions';
 import type { CreateTransactionDTO } from '../../../domain/repositories/ITransactionRepository';
@@ -25,6 +27,7 @@ const navItems = [
 
 export const AppShell: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const { data: filterOptions } = useFilterOptions();
@@ -33,6 +36,11 @@ export const AppShell: React.FC = () => {
   const handleCreate = async (dto: CreateTransactionDTO) => {
     await createTx.mutateAsync(dto);
     setToast('Lançamento salvo!');
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const showToast = (message: string) => {
+    setToast(message);
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -81,6 +89,16 @@ export const AppShell: React.FC = () => {
                 <span className="nav-item-label">{label}</span>
               </NavLink>
             ))}
+            <button
+              type="button"
+              className="nav-item nav-item--action"
+              onClick={() => setIsImportModalOpen(true)}
+              aria-label="Importar extrato"
+              data-tooltip="Importar"
+            >
+              <Upload size={20} aria-hidden="true" />
+              <span className="nav-item-label">Importar</span>
+            </button>
           </nav>
 
           <div className="nav-footer">
@@ -126,6 +144,17 @@ export const AppShell: React.FC = () => {
           </NavLink>
         ))}
 
+        {/* Import action */}
+        <button
+          type="button"
+          className="bottom-nav-item bottom-nav-item--button"
+          onClick={() => setIsImportModalOpen(true)}
+          aria-label="Importar extrato"
+        >
+          <Upload size={22} aria-hidden="true" />
+          <span>Importar</span>
+        </button>
+
         {/* FAB button in the center */}
         <button
           className="bottom-nav-fab"
@@ -142,6 +171,12 @@ export const AppShell: React.FC = () => {
         onClose={() => setIsModalOpen(false)}
         filterOptions={filterOptions}
         onSubmit={handleCreate}
+      />
+
+      <ImportExtratoModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onImported={showToast}
       />
 
       {/* ── Toast ── */}

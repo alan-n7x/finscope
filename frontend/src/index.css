@@ -1085,6 +1085,22 @@ h2 {
   color: var(--primary);
 }
 
+/* Ação (não navegação): botão com a mesma métrica dos links. */
+.nav-item--action {
+  width: 100%;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+}
+
+.nav-item--action:hover {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--primary);
+}
+
 .nav-item-label {
   opacity: 0;
   transition: opacity 0.2s ease;
@@ -1231,6 +1247,13 @@ h2 {
 .bottom-nav-item:hover,
 .bottom-nav-item--active {
   color: var(--primary);
+}
+
+.bottom-nav-item--button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .bottom-nav-fab {
@@ -1707,6 +1730,36 @@ h2 {
 .upload-zone:hover {
   border-color: var(--primary-color);
   background: rgba(99, 102, 241, 0.05);
+}
+
+.upload-zone--dragging,
+.upload-zone--dragging:hover {
+  border-color: var(--primary);
+  background: rgba(16, 185, 129, 0.12);
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.15);
+}
+
+.upload-zone:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+.import-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.import-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .upload-icon {

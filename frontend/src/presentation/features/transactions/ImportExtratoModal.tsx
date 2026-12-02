@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { UploadCloud, CheckCircle, AlertTriangle, XCircle } from 'lucide-react';
 import { useUploadExtrato, useConfirmImport } from '../../../application/hooks/useImport';
 import type { ImportTransaction, BalanceSnapshot } from '../../../application/hooks/useImport';
@@ -22,30 +22,77 @@ const FALLBACK_CATEGORIES = [
 interface ImportExtratoModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onImported?: (message: string) => void;
 }
 
-export const ImportExtratoModal: React.FC<ImportExtratoModalProps> = ({ isOpen, onClose }) => {
+export const ImportExtratoModal: React.FC<ImportExtratoModalProps> = ({ isOpen, onClose, onImported }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<ImportTransaction[]>([]);
   const [accountGuess, setAccountGuess] = useState<string>('');
   const [snapshots, setSnapshots] = useState<BalanceSnapshot[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const uploadExtrato = useUploadExtrato();
   const confirmImport = useConfirmImport();
   const { data: options } = useFilterOptions();
   const categories = options?.categories?.length ? options.categories : FALLBACK_CATEGORIES;
 
+  useEffect(() => {
+    if (!isOpen) {
+      setPreview([]);
+      setSnapshots([]);
+      setIsDragging(false);
+      setError(null);
+    }
+  }, [isOpen]);
+
+  const handleFile = async (file: File) => {
+    setError(null);
+    try {
+      const res = await uploadExtrato.mutateAsync(file);
+      setPreview(res.transactions);
+      setAccountGuess(res.account_guess || 'Itaú - Conta corrente');
+      setSnapshots(res.snapshots || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao processar arquivo.');
+    }
+  };
+
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      const selected = e.target.files[0];
-      try {
-        const res = await uploadExtrato.mutateAsync(selected);
-        setPreview(res.transactions);
-        setAccountGuess(res.account_guess || 'Itaú - Conta corrente');
-        setSnapshots(res.snapshots || []);
-      } catch (err) {
-        alert('Erro ao processar arquivo.');
-      }
+    const file = e.target.files?.[0];
+    // Permite selecionar o mesmo arquivo novamente depois de um erro.
+    e.target.value = '';
+    if (file) {
+      await handleFile(file);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragging) {
+      setIsDragging(true);
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && e.currentTarget.contains(nextTarget)) {
+      return;
+    }
+    setIsDragging(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await handleFile(file);
     }
   };
 
@@ -66,37 +113,58 @@ export const ImportExtratoModal: React.FC<ImportExtratoModalProps> = ({ isOpen, 
   };
 
   const handleConfirm = async () => {
+    setError(null);
     // Assign guessed account to NEW items
     const toImport = preview.map(t => ({
       ...t,
       account: accountGuess
     }));
-    
+
     try {
-      await confirmImport.mutateAsync({ transactions: toImport, snapshots });
-      alert('Importação concluída!');
+      const result = await confirmImport.mutateAsync({ transactions: toImport, snapshots });
       setPreview([]);
       setSnapshots([]);
       onClose();
+      onImported?.(result?.message || 'Importação concluída!');
     } catch (err) {
-      alert('Erro ao confirmar importação.');
+      setError(err instanceof Error ? err.message : 'Erro ao confirmar importação.');
     }
   };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Importar Extrato Bancário">
       <div className="import-modal-content">
+        {error && (
+          <div className="import-error" role="alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
         {!preview.length && (
-          <div 
-            className="upload-zone"
+          <div
+            className={`upload-zone ${isDragging ? 'upload-zone--dragging' : ''}`}
             onClick={() => fileInputRef.current?.click()}
+            onDragEnter={handleDragOver}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            role="button"
+            tabIndex={0}
+            aria-label="Selecionar ou arrastar extrato OFX ou PDF"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
           >
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              style={{ display: 'none' }} 
-              accept=".ofx,.pdf" 
-              onChange={handleFileChange} 
+            <input
+              type="file"
+              ref={fileInputRef}
+              style={{ display: 'none' }}
+              accept=".ofx,.pdf"
+              onChange={handleFileChange}
             />
             {uploadExtrato.isPending ? (
               <p>Analisando extrato...</p>
@@ -119,7 +187,7 @@ export const ImportExtratoModal: React.FC<ImportExtratoModalProps> = ({ isOpen, 
             <p className="preview-hint">
               Ajuste a categoria dos itens novos antes de confirmar.
             </p>
-            
+
             <div className="preview-table-wrap">
               <table className="data-table">
                 <thead>
@@ -140,7 +208,7 @@ export const ImportExtratoModal: React.FC<ImportExtratoModalProps> = ({ isOpen, 
                     return (
                     <tr key={t.id} className={`status-row status-${t.status.toLowerCase()}`}>
                       <td>
-                        <button 
+                        <button
                           type="button"
                           className={`btn-status-toggle ${t.status.toLowerCase()}`}
                           onClick={() => handleToggleStatus(t.id)}
@@ -179,11 +247,11 @@ export const ImportExtratoModal: React.FC<ImportExtratoModalProps> = ({ isOpen, 
                 </tbody>
               </table>
             </div>
-            
+
             <div className="preview-actions">
               <Button variant="secondary" onClick={() => setPreview([])}>Cancelar</Button>
-              <Button 
-                variant="primary" 
+              <Button
+                variant="primary"
                 onClick={handleConfirm}
                 disabled={confirmImport.isPending}
               >
