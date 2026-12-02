@@ -68,3 +68,42 @@ def test_resolve_import_account_multibanco():
     assert import_rules.resolve_import_account(None, txs) == "Banco Inter - Conta corrente"
     assert import_rules.resolve_import_account("Itaú - Conta corrente", txs) == "Itaú - Conta corrente"
     assert import_rules.resolve_import_account(None, []) == "Itaú - Conta corrente"
+
+
+def test_reconcile_aceita_mesma_entrada_com_tipo_reescrito():
+    """O layout novo mudou a descrição e o tipo do mesmo PIX recebido."""
+    imp = [
+        ImportTransaction(
+            id="itau-4adcaa36f400eed8", date="2026-10-13", type="Transferência",
+            description="PIX RECEBIDO ALAN DOS SANTOS", amount=64.00,
+            status="NEW", account="Itaú - Conta corrente",
+        ),
+    ]
+    db = [
+        {"date": "2026-10-13", "amount": 64.00, "type": "Receita",
+         "description": "PIX TRANSF ALAN DO13/10",
+         "account": "Itaú - Conta corrente"},
+    ]
+
+    out = import_rules.reconcile_transactions([t.model_copy() for t in imp], db)
+
+    assert out[0].status == "MATCHED"
+
+
+def test_reconcile_nao_casa_entrada_com_saida():
+    imp = [
+        ImportTransaction(
+            id="x", date="2026-10-13", type="Transferência",
+            description="PIX RECEBIDO ALAN DOS SANTOS", amount=64.00,
+            status="NEW", account="Itaú - Conta corrente",
+        ),
+    ]
+    db = [
+        {"date": "2026-10-13", "amount": 64.00, "type": "Despesa",
+         "description": "PIX ENVIADO ALAN DOS SANTOS",
+         "account": "Itaú - Conta corrente"},
+    ]
+
+    out = import_rules.reconcile_transactions(imp, db)
+
+    assert out[0].status == "NEW"

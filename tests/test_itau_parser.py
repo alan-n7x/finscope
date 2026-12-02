@@ -24,6 +24,29 @@ emitido em: 14/08/2026
 """
 
 
+ITAU_NOVO_LAYOUT = """ALAN DOS SANTOS OLIVEIRA
+CPF: 408.200.398-37 agência: 3392 conta: 45769-7
+
+Saldo em conta
+R$ 1.000,00
+
+Extrato conta corrente
+Período de visualização: 03/10/2026 até 02/12/2026 Emitido em: 02/12/2026 13:34:30
+
+Lançamentos
+Data Lançamentos Descrição Valor (R$) Saldo (R$)
+02/12/2026 PIX ENVIADO ALAN DOS SANTOS -38,85
+OLIVEIRA
+01/12/2026 1.557,11
+01/12/2026 SAÍDA PAGTO A VISTA SALDO DEV -183,91
+88653373686626335
+01/12/2026 PAGTO A VISTA SALDO DEV -96,73
+01/12/2026 SALÁRIO GIGA MAIS FIBRA 2.207,25
+24/11/2026 0,71
+02/10/2026 1.590,27
+"""
+
+
 class _FakePage:
     def __init__(self, text: str) -> None:
         self._text = text
@@ -85,6 +108,48 @@ def test_snapshot_do_cabecalho_substitui_saldo_do_dia(fake_pdf):
     assert len(snapshots) == 1
     assert snapshots[0].date == "2026-08-14"
     assert snapshots[0].balance == pytest.approx(627.75)
+
+
+def test_layout_novo_le_saldo_do_dia_sem_descricao(fake_pdf):
+    fake_pdf(ITAU_NOVO_LAYOUT)
+
+    txs, snapshots, _ = itau.parse_pdf(b"pdf")
+
+    by_date = {s.date: s.balance for s in snapshots}
+    assert by_date == {
+        "2026-12-02": pytest.approx(1000.00),  # cabeçalho (emissão)
+        "2026-12-01": pytest.approx(1557.11),  # linha sem descrição
+        "2026-11-24": pytest.approx(0.71),
+        "2026-10-02": pytest.approx(1590.27),
+    }
+    # Um snapshot por data (o endpoint tem constraint única por conta+data).
+    assert len(snapshots) == len(by_date)
+
+
+def test_layout_novo_nao_confunde_saldo_dev_com_snapshot(fake_pdf):
+    fake_pdf(ITAU_NOVO_LAYOUT)
+
+    txs, snapshots, _ = itau.parse_pdf(b"pdf")
+
+    descs = [t.description for t in txs]
+    assert "SAÍDA PAGTO A VISTA SALDO DEV" in descs
+    assert "PAGTO A VISTA SALDO DEV" in descs
+    assert all(t.type == "Despesa" for t in txs if "SALDO DEV" in t.description)
+    assert {s.balance for s in snapshots}.isdisjoint({-183.91, -96.73})
+    assert len(txs) == 4
+
+
+def test_cabecalho_com_emitido_em_minusculo(fake_pdf):
+    fake_pdf(
+        ITAU_NOVO_LAYOUT.replace("Emitido em:", "emitido em:")
+    )
+
+    _, snapshots, _ = itau.parse_pdf(b"pdf")
+
+    assert any(
+        s.date == "2026-12-02" and s.balance == pytest.approx(1000.00)
+        for s in snapshots
+    )
 
 
 def test_parse_statement_despacha_pdf_para_itau(fake_pdf, monkeypatch):

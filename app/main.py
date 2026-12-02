@@ -494,29 +494,46 @@ async def confirm_import(
             account = await session.scalar(
                 select(Account).where(func.lower(Account.name) == account_name.strip().lower())
             )
-            if account:
-                for snap in payload.snapshots:
-                    snap_date = datetime.date.fromisoformat(snap.date)
-                    existing = await session.scalar(
-                        select(AccountBalanceSnapshot).where(
-                            AccountBalanceSnapshot.account_id == account.id,
-                            AccountBalanceSnapshot.snapshot_date == snap_date,
-                        )
+            if account is None:
+                raise ValueError(
+                    f"Conta não cadastrada para atualizar saldos: {account_name}"
+                )
+
+            # O mesmo dia pode vir repetido no PDF (linha de saldo + cabeçalho).
+            # O último valor é o mais recente; um único snapshot por data evita
+            # violar `uq_account_snapshot_date`.
+            latest_by_date: dict[str, float] = {}
+            for snap in payload.snapshots:
+                latest_by_date[snap.date] = snap.balance
+
+            for date_str, balance_value in sorted(latest_by_date.items()):
+                snap_date = datetime.date.fromisoformat(date_str)
+                existing = await session.scalar(
+                    select(AccountBalanceSnapshot).where(
+                        AccountBalanceSnapshot.account_id == account.id,
+                        AccountBalanceSnapshot.snapshot_date == snap_date,
                     )
-                    if existing:
-                        existing.balance = Decimal(str(snap.balance))
-                    else:
-                        session.add(AccountBalanceSnapshot(
-                            account_id=account.id,
-                            snapshot_date=snap_date,
-                            balance=Decimal(str(snap.balance)),
-                        ))
-                    snapshots_count += 1
+                )
+                if existing:
+                    existing.balance = Decimal(str(balance_value))
+                else:
+                    session.add(AccountBalanceSnapshot(
+                        account_id=account.id,
+                        snapshot_date=snap_date,
+                        balance=Decimal(str(balance_value)),
+                    ))
+                snapshots_count += 1
 
         await session.commit()
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Erro ao salvar a importação: {exc.orig or exc}",
+        ) from exc
             
     msg = f"Importação concluída. {success_count} itens adicionados."
     if snapshots_count:

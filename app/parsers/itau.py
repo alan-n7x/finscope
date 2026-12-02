@@ -1,8 +1,10 @@
 """Parser do extrato em PDF do Itaú (conta corrente).
 
 O layout é identificado pelas linhas de lançamento no formato
-`DD/MM/YYYY DESCRIÇÃO VALOR`, com `SALDO DO DIA` virando snapshot e o
-"saldo em conta" do cabeçalho como snapshot mais recente.
+`DD/MM/YYYY DESCRIÇÃO VALOR`. O saldo de fechamento do dia aparece ora como
+`SALDO DO DIA` (layout antigo), ora como uma linha sem descrição
+(`DD/MM/YYYY VALOR`, layout novo), e o "saldo em conta" do cabeçalho vira o
+snapshot mais recente (data de emissão).
 
 A extração usa `page.extract_text()` porque o PDF do Itaú já entrega uma
 linha por lançamento. Este módulo foi movido de `app/import_engine.py` sem
@@ -34,11 +36,49 @@ TRANSACTION_RE = re.compile(
     r"^(\d{2}/\d{2}/\d{4})\s+(.+?)\s+(-?\d{1,3}(?:\.\d{3})*,\d{2})"
 )
 
+# Linha de saldo de fechamento (layout novo): DD/MM/YYYY VALOR, sem descrição.
+BALANCE_LINE_RE = re.compile(
+    r"^(\d{2}/\d{2}/\d{4})\s+(-?\d{1,3}(?:\.\d{3})*,\d{2})\s*$"
+)
+
+# Apenas estes marcadores indicam saldo; "SALDO DEV" é lançamento.
+SALDO_DO_DIA_RE = re.compile(r"\bSALDO DO DIA\b|\bSDO\b")
+
+# Cabeçalho: "Emitido em: DD/MM/YYYY HH:MM:SS" (varia a caixa no PDF).
+EMISSION_RE = re.compile(r"emitido em:\s*(\d{2}/\d{2}/\d{4})", re.IGNORECASE)
+
+
+def _parse_brl(raw: str) -> float:
+    """Converte um valor do extrato (`1.234,56`) em float."""
+    return float(raw.replace(".", "").replace(",", "."))
+
+
+def _to_iso(date_str: str) -> str:
+    """Converte `DD/MM/YYYY` em `YYYY-MM-DD`."""
+    day, month, year = date_str.split("/")
+    return f"{year}-{month}-{day}"
+
+
+def _dedupe_snapshots(snapshots: List[BalanceSnapshot]) -> List[BalanceSnapshot]:
+    """Mantém um snapshot por data, com o último valor informado.
+
+    O mesmo dia pode aparecer mais de uma vez (linha de saldo do dia e
+    cabeçalho); o último valor é o mais recente e evita violar
+    `uq_account_snapshot_date` na confirmação da importação.
+    """
+    latest: dict[str, float] = {}
+    for snapshot in snapshots:
+        latest[snapshot.date] = snapshot.balance
+    return [
+        BalanceSnapshot(date=date, balance=balance)
+        for date, balance in latest.items()
+    ]
+
 
 def parse_pdf(file_bytes: bytes) -> ParserResult:
     """Interpreta o extrato em PDF do Itaú (conta corrente).
 
-    Extrai lançamentos por regex de linha, linhas SALDO DO DIA como
+    Extrai lançamentos por regex de linha, as linhas de saldo do dia como
     snapshots e o "saldo em conta" do cabeçalho como snapshot mais recente.
 
     Args:
@@ -67,19 +107,33 @@ def parse_pdf(file_bytes: bytes) -> ParserResult:
                         next_line = lines[i + 1]
                         val_match = re.search(r"R\$\s*([\d.]+,\d{2})", next_line)
                         if val_match:
-                            balance_str = val_match.group(1).replace(".", "").replace(",", ".")
                             try:
-                                balance = float(balance_str)
+                                balance = _parse_brl(val_match.group(1))
                             except ValueError:
                                 balance = None
 
                 # Extract emission date from header
                 if header_snapshot is None and "emitido em:" in line.lower():
-                    date_match = re.search(r"emitido em:\s*(\d{2}/\d{2}/\d{4})", line)
+                    date_match = EMISSION_RE.search(line)
                     if date_match and balance is not None:
-                        d, m, y = date_match.group(1).split("/")
-                        iso_date = f"{y}-{m}-{d}"
-                        header_snapshot = BalanceSnapshot(date=iso_date, balance=balance)
+                        header_snapshot = BalanceSnapshot(
+                            date=_to_iso(date_match.group(1)),
+                            balance=balance,
+                        )
+
+                # Layout novo: linha só com data e saldo de fechamento do dia.
+                balance_match = BALANCE_LINE_RE.match(line)
+                if balance_match:
+                    try:
+                        snapshots.append(
+                            BalanceSnapshot(
+                                date=_to_iso(balance_match.group(1)),
+                                balance=_parse_brl(balance_match.group(2)),
+                            )
+                        )
+                    except ValueError:
+                        pass
+                    continue
 
                 match = TRANSACTION_RE.search(line)
                 if not match:
@@ -87,17 +141,15 @@ def parse_pdf(file_bytes: bytes) -> ParserResult:
 
                 date_str = match.group(1)
                 desc = match.group(2).strip()
-                val_str = match.group(3).replace(".", "").replace(",", ".")
+                val_str = match.group(3)
 
-                # Extract SALDO DO DIA lines as balance snapshots
-                if "SALDO" in desc.upper() or "SDO" in desc.upper():
+                # Layout antigo: "SALDO DO DIA" vira snapshot, nunca lançamento.
+                if SALDO_DO_DIA_RE.search(desc.upper()):
                     try:
-                        snapshot_balance = float(val_str)
-                        d, m, y = date_str.split("/")
                         snapshots.append(
                             BalanceSnapshot(
-                                date=f"{y}-{m}-{d}",
-                                balance=snapshot_balance,
+                                date=_to_iso(date_str),
+                                balance=_parse_brl(val_str),
                             )
                         )
                     except ValueError:
@@ -105,7 +157,7 @@ def parse_pdf(file_bytes: bytes) -> ParserResult:
                     continue
 
                 try:
-                    amount = float(val_str)
+                    amount = _parse_brl(val_str)
                 except ValueError:
                     continue
 
@@ -116,9 +168,7 @@ def parse_pdf(file_bytes: bytes) -> ParserResult:
                 )
                 amount = abs(amount)
 
-                d, m, y = date_str.split("/")
-                iso_date = f"{y}-{m}-{d}"
-
+                iso_date = _to_iso(date_str)
                 tx_id = stable_id("itau", iso_date, f"{amount:.2f}", t_type, desc)
 
                 transactions.append(
@@ -136,8 +186,6 @@ def parse_pdf(file_bytes: bytes) -> ParserResult:
 
     # Add header snapshot (saldo em conta) - this is the most recent and accurate
     if header_snapshot:
-        # Remove any existing snapshot for the same date (from SALDO DO DIA)
-        snapshots = [s for s in snapshots if s.date != header_snapshot.date]
         snapshots.append(header_snapshot)
 
-    return transactions, snapshots, BANK
+    return transactions, _dedupe_snapshots(snapshots), BANK
