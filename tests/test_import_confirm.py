@@ -3,6 +3,7 @@
 O teste roda em transação externa com rollback: o banco real não é alterado.
 """
 
+import datetime
 import decimal
 
 import httpx
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.infra.db.models import (
     Account,
+    AccountBalanceSnapshot,
     AccountType,
     Category,
     Transaction,
@@ -99,3 +101,41 @@ async def test_confirm_import_persiste_categoria_editada(import_client):
         .where(Transaction.external_id == EXTERNAL_ID)
     )
     assert category_name == "Transporte"
+
+
+@pytest.mark.anyio
+async def test_confirm_import_deduplica_snapshots_do_mesmo_dia(import_client):
+    """O PDF pode repetir a data (saldo do dia + cabeçalho); só o último vale."""
+    http, session = import_client
+    snap_date = "2099-02-20"
+
+    response = await http.post(
+        "/api/transactions/import/confirm",
+        json={
+            "account": TEMP_ACCOUNT,
+            "transactions": [],
+            "snapshots": [
+                {"date": snap_date, "balance": 123.45},
+                {"date": snap_date, "balance": 678.90},
+            ],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert "1 saldos atualizados" in response.json()["message"]
+
+    account_id = await session.scalar(
+        select(Account.id).where(Account.name == TEMP_ACCOUNT)
+    )
+    rows = (
+        await session.execute(
+            select(AccountBalanceSnapshot).where(
+                AccountBalanceSnapshot.account_id == account_id,
+                AccountBalanceSnapshot.snapshot_date
+                == datetime.date.fromisoformat(snap_date),
+            )
+        )
+    ).scalars().all()
+
+    assert len(rows) == 1
+    assert float(rows[0].balance) == pytest.approx(678.90)

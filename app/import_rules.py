@@ -17,6 +17,27 @@ SELF_TRANSFER_MARKERS = ("ALAN DO",)
 ESTORNO_MARKERS = ("ESTORNO",)
 DEFAULT_ITAU_ACCOUNT = "Itaú - Conta corrente"
 
+# Tipos que representam entrada de caixa. "Transferência" é usada pelo parser
+# para PIX recebido de outra conta; comparar por direção evita duplicar um
+# lançamento cuja descrição mudou de layout (ex.: "PIX TRANSF ALAN DO" ->
+# "PIX RECEBIDO ALAN DOS SANTOS"). Saídas continuam exigindo "Despesa".
+INFLOW_TYPES = frozenset({"Receita", "Transferência"})
+
+
+def same_cash_flow(type_a: str, type_b: str) -> bool:
+    """Diz se dois tipos representam a mesma direção de caixa.
+
+    Args:
+        type_a: Tipo do lançamento importado.
+        type_b: Tipo do lançamento já gravado.
+
+    Returns:
+        True quando são iguais ou ambos são entradas.
+    """
+    if type_a == type_b:
+        return True
+    return type_a in INFLOW_TYPES and type_b in INFLOW_TYPES
+
 
 def is_self_transfer(description: str) -> bool:
     """Detecta movimentação entre contas próprias (Itaú <-> Inter).
@@ -127,8 +148,8 @@ def resolve_import_account(payload_account: str | None, transactions: List[Impor
 def reconcile_transactions(imported_txs: List[ImportTransaction], db_txs: List[dict]) -> List[ImportTransaction]:
     """Cruza lançamentos importados com os existentes no banco.
 
-    Marca MATCHED quando valor e tipo coincidem com tolerância de 2 dias;
-    quando ambos os lados informam `account`, exige a mesma conta — sem
+    Marca MATCHED quando valor e direção de caixa coincidem com tolerância de
+    2 dias; quando ambos os lados informam `account`, exige a mesma conta — sem
     isso, as duas pernas de uma transferência interna (Itaú out x Inter in,
     mesmo valor/data) geram falso MATCHED e uma perna deixa de ser importada.
 
@@ -146,7 +167,7 @@ def reconcile_transactions(imported_txs: List[ImportTransaction], db_txs: List[d
 
         match_found = False
         for db_t in db_txs:
-            if abs(db_t['amount'] - imp.amount) < 0.01 and db_t['type'] == imp.type:
+            if abs(db_t['amount'] - imp.amount) < 0.01 and same_cash_flow(db_t['type'], imp.type):
                 db_account = str(db_t.get('account') or "").strip().lower()
                 if imp_account and db_account and imp_account != db_account:
                     continue
