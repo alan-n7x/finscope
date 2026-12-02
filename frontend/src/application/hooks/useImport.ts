@@ -10,6 +10,7 @@ export interface ImportTransaction {
   category?: string;
   account?: string;
   similarity_score?: number;
+  matched_transaction_id?: string;
 }
 
 export interface BalanceSnapshot {

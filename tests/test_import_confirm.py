@@ -5,6 +5,7 @@ O teste roda em transação externa com rollback: o banco real não é alterado.
 
 import datetime
 import decimal
+import uuid
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from app.infra.db.models import (
     AccountType,
     Category,
     Transaction,
+    TransactionStatus,
     User,
 )
 from app.infra.db.session import DATABASE_URL, get_db_session
@@ -139,3 +141,57 @@ async def test_confirm_import_deduplica_snapshots_do_mesmo_dia(import_client):
 
     assert len(rows) == 1
     assert float(rows[0].balance) == pytest.approx(678.90)
+
+
+@pytest.mark.anyio
+async def test_confirm_import_liquida_pendente_conciliado(import_client):
+    """O extrato comprova o pagamento: o projetado deve virar POSTED."""
+    http, session = import_client
+
+    created = await http.post(
+        "/api/transactions",
+        json={
+            "date": "2099-03-10",
+            "type": "Despesa",
+            "category": "Outros",
+            "description": "Conta projetada",
+            "payment_method": "Pix",
+            "amount": 77.70,
+            "essential": False,
+            "paid": False,
+            "account": TEMP_ACCOUNT,
+        },
+    )
+    assert created.status_code == 200, created.text
+    tx_id = created.json()["id"]
+
+    payload = {
+        "transactions": [
+            {
+                "id": "match-pendente",
+                "date": "2099-03-10",
+                "type": "Despesa",
+                "description": "Conta projetada",
+                "amount": 77.70,
+                "status": "MATCHED",
+                "category": "Outros",
+                "account": TEMP_ACCOUNT,
+                "matched_transaction_id": tx_id,
+            }
+        ]
+    }
+
+    response = await http.post("/api/transactions/import/confirm", json=payload)
+
+    assert response.status_code == 200, response.text
+    assert "1 pendente liquidado" in response.json()["message"]
+
+    status = await session.scalar(
+        select(Transaction.status).where(Transaction.id == uuid.UUID(tx_id))
+    )
+    assert status == TransactionStatus.POSTED
+
+    # Reimportar não liquida de novo (idempotente).
+    again = await http.post("/api/transactions/import/confirm", json=payload)
+    assert again.status_code == 200, again.text
+    assert "pendente liquidado" not in again.json()["message"]
