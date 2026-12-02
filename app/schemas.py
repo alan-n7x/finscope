@@ -143,6 +143,7 @@ class ImportTransaction(BaseModel):
     category: str | None = None
     account: str | None = None
     similarity_score: float | None = None
+    matched_transaction_id: str | None = None
 
 
 class BalanceSnapshot(BaseModel):

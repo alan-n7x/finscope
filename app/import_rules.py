@@ -153,10 +153,13 @@ def reconcile_transactions(imported_txs: List[ImportTransaction], db_txs: List[d
     isso, as duas pernas de uma transferência interna (Itaú out x Inter in,
     mesmo valor/data) geram falso MATCHED e uma perna deixa de ser importada.
 
+    O id do lançamento conciliado é guardado em `matched_transaction_id` para
+    que a confirmação possa liquidar um pendente que o extrato comprova pago.
+
     Args:
         imported_txs: Lançamentos vindos do parser (status atualizado in-place).
-        db_txs: Lançamentos do banco como dicts com 'date', 'amount', 'type',
-            'description' e, quando disponível, 'account'.
+        db_txs: Lançamentos do banco como dicts com 'id', 'date', 'amount',
+            'type', 'description' e, quando disponível, 'account'.
 
     Returns:
         A mesma lista de entrada, com `status` NEW ou MATCHED por item.
@@ -176,6 +179,7 @@ def reconcile_transactions(imported_txs: List[ImportTransaction], db_txs: List[d
 
                 if diff <= 2:
                     imp.status = "MATCHED"
+                    imp.matched_transaction_id = db_t.get("id")
                     match_found = True
                     break
 

@@ -458,6 +458,7 @@ async def confirm_import(
         Mensagem com quantidades de itens e saldos atualizados.
     """
     success_count = 0
+    settled_count = 0
     snapshots_count = 0
     try:
         service = TransactionService(session)
@@ -483,6 +484,10 @@ async def confirm_import(
                 )
                 if created:
                     success_count += 1
+            elif t.status == "MATCHED" and t.matched_transaction_id:
+                # O extrato comprova o pagamento: liquida o projetado.
+                if await service.settle_pending(t.matched_transaction_id):
+                    settled_count += 1
 
         # Create or update balance snapshots na conta correta (Itaú ou Inter)
         account_name = fallback_account
@@ -536,6 +541,9 @@ async def confirm_import(
         ) from exc
             
     msg = f"Importação concluída. {success_count} itens adicionados."
+    if settled_count:
+        label = "pendente liquidado" if settled_count == 1 else "pendentes liquidados"
+        msg += f" {settled_count} {label}."
     if snapshots_count:
         msg += f" {snapshots_count} saldos atualizados."
     return {"message": msg}

@@ -112,6 +112,35 @@ class TransactionService:
         await self.session.flush()
         return transaction, True
 
+    async def settle_pending(self, transaction_id: str) -> bool:
+        """Liquida um lançamento pendente comprovado por extrato bancário.
+
+        Usado na confirmação da importação: quando um item do extrato é
+        conciliado com um lançamento projetado (`PENDING`), o banco comprova
+        que ele aconteceu e o lançamento passa a `POSTED`.
+
+        Args:
+            transaction_id: UUID do lançamento conciliado em formato string.
+
+        Returns:
+            True quando o lançamento existia e estava pendente; False quando o
+            id é inválido, não existe ou já estava liquidado/cancelado.
+        """
+        try:
+            tx_uuid = uuid.UUID(transaction_id)
+        except (ValueError, AttributeError, TypeError):
+            return False
+
+        transaction = await self.session.scalar(
+            select(Transaction).where(Transaction.id == tx_uuid)
+        )
+        if transaction is None or transaction.status != TransactionStatus.PENDING:
+            return False
+
+        transaction.status = TransactionStatus.POSTED
+        await self.session.flush()
+        return True
+
     async def update(
         self,
         transaction_id: str,

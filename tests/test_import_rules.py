@@ -107,3 +107,42 @@ def test_reconcile_nao_casa_entrada_com_saida():
     out = import_rules.reconcile_transactions(imp, db)
 
     assert out[0].status == "NEW"
+
+
+def test_reconcile_guarda_id_do_lancamento_conciliado():
+    imp = [
+        ImportTransaction(
+            id="a", date="2026-11-19", type="Receita",
+            description="SALARIO", amount=981.81,
+            status="NEW", account="Itaú - Conta corrente",
+        ),
+    ]
+    db = [
+        {"id": "uuid-do-pendente", "date": "2026-11-19", "amount": 981.81,
+         "type": "Receita", "description": "1ª Parcela 13º Salário",
+         "account": "Itaú - Conta corrente"},
+    ]
+
+    out = import_rules.reconcile_transactions(imp, db)
+
+    assert out[0].status == "MATCHED"
+    assert out[0].matched_transaction_id == "uuid-do-pendente"
+
+
+def test_reconcile_sem_id_nao_quebra_retrocompativel():
+    imp = [
+        ImportTransaction(
+            id="a", date="2026-11-19", type="Receita",
+            description="SALARIO", amount=981.81,
+            status="NEW", account="Itaú - Conta corrente",
+        ),
+    ]
+    db = [
+        {"date": "2026-11-19", "amount": 981.81, "type": "Receita",
+         "description": "SALARIO", "account": "Itaú - Conta corrente"},
+    ]
+
+    out = import_rules.reconcile_transactions(imp, db)
+
+    assert out[0].status == "MATCHED"
+    assert out[0].matched_transaction_id is None
