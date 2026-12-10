@@ -6,7 +6,7 @@ import {
   BarChart2,
   CreditCard,
   Plus,
-  Database,
+  Settings,
   Menu,
   ChevronLeft,
   Wallet,
@@ -112,14 +112,17 @@ export const AppShell: React.FC = () => {
               <Plus size={18} aria-hidden="true" />
               <span className="nav-item-label">Novo Lançamento</span>
             </button>
-            <div
-              className="nav-status"
-              aria-label="PostgreSQL conectado"
-              data-tooltip="PostgreSQL"
+            <NavLink
+              to="/configuracoes"
+              aria-label="Configurações"
+              data-tooltip="Configurações"
+              className={({ isActive }) =>
+                `nav-item ${isActive ? 'nav-item--active' : ''}`
+              }
             >
-              <Database size={14} aria-hidden="true" />
-              <span className="nav-item-label">PostgreSQL</span>
-            </div>
+              <Settings size={20} aria-hidden="true" />
+              <span className="nav-item-label">Configurações</span>
+            </NavLink>
           </div>
         </aside>
 
@@ -144,16 +147,16 @@ export const AppShell: React.FC = () => {
           </NavLink>
         ))}
 
-        {/* Import action */}
-        <button
-          type="button"
-          className="bottom-nav-item bottom-nav-item--button"
-          onClick={() => setIsImportModalOpen(true)}
-          aria-label="Importar extrato"
+        <NavLink
+          to="/configuracoes"
+          aria-label="Configurações"
+          className={({ isActive }) =>
+            `bottom-nav-item ${isActive ? 'bottom-nav-item--active' : ''}`
+          }
         >
-          <Upload size={22} aria-hidden="true" />
-          <span>Importar</span>
-        </button>
+          <Settings size={22} aria-hidden="true" />
+          <span>Configurações</span>
+        </NavLink>
 
         {/* FAB button in the center */}
         <button

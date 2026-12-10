@@ -6,6 +6,7 @@ import { ExtratoPage } from './presentation/pages/ExtratoPage';
 import { AnalyticsPage } from './presentation/pages/AnalyticsPage';
 import { DiviasPage } from './presentation/pages/DiviasPage';
 import { LancarPage } from './presentation/pages/LancarPage';
+import { SettingsPage } from './presentation/pages/SettingsPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,10 +24,11 @@ export function App() {
         <Routes>
           <Route element={<AppShell />}>
             <Route index element={<DashboardPage />} />
-            <Route path="extrato"   element={<ExtratoPage />} />
+            <Route path="extrato" element={<ExtratoPage />} />
             <Route path="analytics" element={<AnalyticsPage />} />
-            <Route path="dividas"   element={<DiviasPage />} />
-            <Route path="lancar"    element={<LancarPage />} />
+            <Route path="dividas" element={<DiviasPage />} />
+            <Route path="lancar" element={<LancarPage />} />
+            <Route path="configuracoes" element={<SettingsPage />} />
           </Route>
         </Routes>
       </BrowserRouter>
