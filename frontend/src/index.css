@@ -664,6 +664,17 @@ h1 {
   min-width: 0;
 }
 
+/* A tabela do extrato tem rolagem horizontal: a barra fica na borda do card.
+   Animar/elevar este card com transform move a barra debaixo do cursor e
+   atrapalha o arraste no desktop. Aqui a resposta visual é só sombra/borda. */
+.transactions-section.card-hover {
+  animation: none;
+}
+
+.transactions-section.card-hover:hover {
+  transform: none;
+}
+
 .section-header-wrap {
   padding: var(--space-md);
   border-bottom: 1px solid var(--border-color);
