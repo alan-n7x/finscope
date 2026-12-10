@@ -88,6 +88,28 @@ uv run pytest
 uv run uvicorn app.main:app --reload   # http://localhost:8000
 ```
 
+## Workflow: dev e produção
+
+São dois loops separados. A imagem de produção compila o frontend e embute o
+`dist` nela (`Dockerfile.backend`), então ela não serve para iterar UI:
+
+| Objetivo | Comando | Onde |
+| --- | --- | --- |
+| Iterar UI/backend | `make dev` | `http://localhost:5173` (HMR + reload) |
+| Ver o artefato final | `make prod` | `http://localhost:8000` (imagem imutável) |
+| Validação antes de PR | `make check` | pytest + lint + build |
+
+`make help` lista todos os alvos.
+
+### Cache do frontend servido pelo backend
+
+Os arquivos de `frontend/dist/assets` têm hash no nome, então o conteúdo nunca
+muda: são servidos com `Cache-Control: public, max-age=31536000, immutable`. O
+`index.html` sai com `no-cache`, ou seja, revalida por ETag a cada carga e
+recebe `304` quando nada mudou. Resultado: deploy novo aparece sem
+`Ctrl+Shift+R` e os assets não são baixados de novo. Comportamento coberto por
+`tests/test_static_cache.py`.
+
 ## Como funciona a importação de extratos
 
 `POST /api/transactions/import/upload` aceita `.ofx` (Inter, Santander,
