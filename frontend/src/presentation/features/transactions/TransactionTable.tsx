@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Transaction } from '../../../domain/entities/Transaction';
 import { Badge } from '../../components/ui/Badge';
 import { Search, Pencil } from 'lucide-react';
-import { currentPeriod } from '../dashboard/PeriodSelector';
+import { currentPeriod } from '../../shared/period';
 import type { FilterOptions } from '../../../domain/repositories/ITransactionRepository';
 
 interface TransactionTableProps {

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useDashboard } from '../../application/hooks/useDashboard';
 import { AnalyticsSection } from '../features/analytics/AnalyticsSection';
-import { PeriodSelector, currentPeriod } from '../features/dashboard/PeriodSelector';
+import { PeriodSelector } from '../features/dashboard/PeriodSelector';
+import { currentPeriod } from '../shared/period';
 
 export const AnalyticsPage: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState(currentPeriod());

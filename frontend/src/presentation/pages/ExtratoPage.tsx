@@ -4,7 +4,7 @@ import { TransactionTable } from '../features/transactions/TransactionTable';
 import { ImportExtratoModal } from '../features/transactions/ImportExtratoModal';
 import { EditTransactionModal } from '../features/transactions/EditTransactionModal';
 import { DownloadCloud } from 'lucide-react';
-import { currentPeriod } from '../features/dashboard/PeriodSelector';
+import { currentPeriod } from '../shared/period';
 import type { Transaction } from '../../domain/entities/Transaction';
 
 export const ExtratoPage: React.FC = () => {
