@@ -1603,6 +1603,29 @@ h2 {
   animation: skeleton-shimmer 1.2s ease-in-out infinite;
 }
 
+/* Fallback das rotas carregadas sob demanda (code splitting). */
+.route-skeleton-title {
+  height: 32px;
+  width: 220px;
+}
+
+.route-skeleton-card {
+  height: 120px;
+  width: 100%;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .skeleton-text {
   height: 14px;
   width: 60%;

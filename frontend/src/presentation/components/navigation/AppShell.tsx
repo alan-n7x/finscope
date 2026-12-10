@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -24,6 +24,16 @@ const navItems = [
   { to: '/analytics',icon: BarChart2,       label: 'Analytics' },
   { to: '/dividas',  icon: CreditCard,      label: 'Dívidas'   },
 ];
+
+/** Placeholder das rotas carregadas sob demanda, no mesmo grid das páginas. */
+const RouteSkeleton: React.FC = () => (
+  <div className="page-content" role="status" aria-label="Carregando página">
+    <span className="sr-only">Carregando página…</span>
+    <div className="skeleton route-skeleton-title" aria-hidden="true" />
+    <div className="skeleton route-skeleton-card" aria-hidden="true" />
+    <div className="skeleton route-skeleton-card" aria-hidden="true" />
+  </div>
+);
 
 export const AppShell: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -128,7 +138,9 @@ export const AppShell: React.FC = () => {
 
         {/* ── Main Content ── */}
         <main className="shell-main">
-          <Outlet />
+          <Suspense fallback={<RouteSkeleton />}>
+            <Outlet />
+          </Suspense>
         </main>
 
       {/* ── Mobile Bottom Navigation Bar ── */}
