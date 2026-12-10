@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Transaction } from '../../../domain/entities/Transaction';
 import { Badge } from '../../components/ui/Badge';
-import { Search, Pencil } from 'lucide-react';
+import { Search, Pencil, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
 import { currentPeriod } from '../../shared/period';
 import { ColumnsMenu } from './ColumnsMenu';
 import { useColumnLayout } from './useColumnLayout';
@@ -64,6 +64,56 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
 
   const { layout, visible, toggle, move, moveBefore, reset } = useColumnLayout();
   const [draggingColumn, setDraggingColumn] = useState<ColumnKey | null>(null);
+
+  type SortKey = Exclude<ColumnKey, 'actions'>;
+  const [sort, setSort] = useState<{ key: SortKey; direction: 'asc' | 'desc' } | null>(null);
+
+  const toggleSort = (key: SortKey) => {
+    setSort((previous) => {
+      if (!previous || previous.key !== key) return { key, direction: 'asc' };
+      if (previous.direction === 'asc') return { key, direction: 'desc' };
+      return null;
+    });
+  };
+
+  const sortValue = (tx: Transaction, key: SortKey): string | number => {
+    switch (key) {
+      case 'date':
+        return tx.date;
+      case 'amount':
+        // Sinal: receita entra, despesa sai, transferência não altera o total.
+        return tx.isIncome() ? tx.amount : tx.type === 'Transferência' ? 0 : -tx.amount;
+      case 'status':
+        return tx.isPaid() ? 1 : 0;
+      case 'type':
+        return tx.type;
+      case 'description':
+        return tx.description;
+      case 'category':
+        return tx.category;
+      case 'account':
+        return tx.account;
+      case 'payment':
+        return tx.payment_method;
+      default:
+        return '';
+    }
+  };
+
+  const sortedTransactions = useMemo(() => {
+    if (!sort) return transactions;
+    const factor = sort.direction === 'asc' ? 1 : -1;
+    return [...transactions].sort((a, b) => {
+      const left = sortValue(a, sort.key);
+      const right = sortValue(b, sort.key);
+      if (typeof left === 'number' && typeof right === 'number') {
+        return (left - right) * factor;
+      }
+      return String(left).localeCompare(String(right), 'pt-BR', {
+        sensitivity: 'base',
+      }) * factor;
+    });
+  }, [transactions, sort]);
 
   // Rolagem horizontal espelhada: a barra nativa fica na base da tabela, longe
   // demais em tabelas grandes. O espelho fica preso na base da viewport.
@@ -267,10 +317,15 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
               {visible.map((key) => {
                 const column = COLUMN_DEFS.find((item) => item.key === key);
                 const required = isRequired(key);
+                const sortable = key !== 'actions';
+                const active = sort?.key === key ? sort.direction : null;
                 return (
                   <th
                     key={key}
                     scope="col"
+                    aria-sort={
+                      active === 'asc' ? 'ascending' : active === 'desc' ? 'descending' : 'none'
+                    }
                     draggable={!required}
                     title={required ? undefined : 'Arraste para reordenar'}
                     onDragStart={() => setDraggingColumn(key)}
@@ -284,7 +339,24 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                     className={`column-header${draggingColumn === key ? ' column-header--dragging' : ''}`}
                   >
                     {!required && <span className="column-grip" aria-hidden="true" />}
-                    {column?.label ?? key}
+                    {sortable ? (
+                      <button
+                        type="button"
+                        className={`column-sort${active ? ' column-sort--active' : ''}`}
+                        onClick={() => toggleSort(key as SortKey)}
+                      >
+                        {column?.label ?? key}
+                        {active === 'asc' ? (
+                          <ArrowUp size={12} aria-hidden="true" />
+                        ) : active === 'desc' ? (
+                          <ArrowDown size={12} aria-hidden="true" />
+                        ) : (
+                          <ArrowUpDown size={12} aria-hidden="true" className="column-sort-idle" />
+                        )}
+                      </button>
+                    ) : (
+                      (column?.label ?? key)
+                    )}
                   </th>
                 );
               })}
@@ -304,7 +376,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                 </td>
               </tr>
             ) : (
-              transactions.map((tx) => {
+              sortedTransactions.map((tx) => {
                 const isIncome = tx.isIncome();
                 const isTransfer = tx.type === 'Transferência';
                 const amountClass = isIncome

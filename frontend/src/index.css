@@ -931,6 +931,39 @@ h2 {
   user-select: none;
 }
 
+/* Ordenação: botão dentro do cabeçalho. Clicar ordena; arrastar reordena. */
+.column-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.column-sort:hover {
+  color: var(--text-main);
+}
+
+.column-sort--active {
+  color: var(--primary);
+}
+
+.column-sort-idle {
+  opacity: 0.3;
+}
+
+.column-sort:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
 .column-header--dragging {
   opacity: 0.5;
   cursor: grabbing;
