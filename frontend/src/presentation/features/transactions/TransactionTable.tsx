@@ -123,6 +123,66 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
 
   const canScroll = scrollWidth > viewportWidth + 1;
 
+  // Pan por arraste no corpo (desktop). Limiar de 6px para não confundir com
+  // clique de edição; o clique seguinte a um pan é suprimido.
+  const panRef = useRef<{ pointerId: number | null; startX: number; startLeft: number; moved: boolean }>({
+    pointerId: null,
+    startX: 0,
+    startLeft: 0,
+    moved: false,
+  });
+  const suppressClickRef = useRef(false);
+
+  const handlePanStart = (event: React.PointerEvent<HTMLTableElement>) => {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('button, a, input, select, textarea')) return;
+
+    const container = tableContainerRef.current;
+    if (!container || container.scrollWidth <= container.clientWidth) return;
+
+    panRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startLeft: container.scrollLeft,
+      moved: false,
+    };
+    suppressClickRef.current = false;
+  };
+
+  const handlePanMove = (event: React.PointerEvent<HTMLTableElement>) => {
+    const pan = panRef.current;
+    const container = tableContainerRef.current;
+    if (!container || pan.pointerId === null || pan.pointerId !== event.pointerId) return;
+
+    const delta = event.clientX - pan.startX;
+    if (!pan.moved) {
+      if (Math.abs(delta) < 6) return;
+      pan.moved = true;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Ponteiro sintético/fora da árvore: segue sem captura.
+      }
+      container.classList.add('is-panning');
+      document.body.style.userSelect = 'none';
+    }
+
+    container.scrollLeft = pan.startLeft - delta;
+  };
+
+  const handlePanEnd = () => {
+    const pan = panRef.current;
+    if (pan.pointerId === null) return;
+
+    if (pan.moved) {
+      suppressClickRef.current = true;
+      tableContainerRef.current?.classList.remove('is-panning');
+      document.body.style.userSelect = '';
+    }
+    panRef.current = { pointerId: null, startX: 0, startLeft: 0, moved: false };
+  };
+
   // O mês atual nem sempre tem lançamentos (logo, não vem em filterOptions),
   // mas precisa aparecer como opção para o extrato abrir no mês corrente.
   const monthOptions = useMemo(() => {
@@ -190,8 +250,18 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
         className="table-container"
         ref={tableContainerRef}
         onScroll={() => syncScroll('table')}
+        tabIndex={0}
+        role="region"
+        aria-label="Tabela de lançamentos"
       >
-        <table className="data-table">
+        <table
+          className="data-table"
+          onPointerDown={handlePanStart}
+          onPointerMove={handlePanMove}
+          onPointerUp={handlePanEnd}
+          onPointerCancel={handlePanEnd}
+          onPointerLeave={handlePanEnd}
+        >
           <thead>
             <tr>
               {visible.map((key) => {
@@ -299,7 +369,17 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                   <tr
                     key={tx.id}
                     className={onEdit ? 'transaction-row' : undefined}
-                    onClick={onEdit ? () => onEdit(tx) : undefined}
+                    onClick={
+                      onEdit
+                        ? () => {
+                            if (suppressClickRef.current) {
+                              suppressClickRef.current = false;
+                              return;
+                            }
+                            onEdit(tx);
+                          }
+                        : undefined
+                    }
                   >
                     {visible.map((key) => (
                       <td key={key}>{renderCell(key)}</td>
