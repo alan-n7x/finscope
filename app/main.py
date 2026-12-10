@@ -36,7 +36,8 @@ from app.schemas import (
     TransactionItem,
     TransactionUpdate,
     ImportPreviewResponse,
-    ImportConfirmRequest
+    ImportConfirmRequest,
+    YearlyBalanceResponse,
 )
 from app import import_rules, parsers
 from contextlib import asynccontextmanager
@@ -146,6 +147,35 @@ async def get_analytics_summary(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return AnalyticsSummaryResponse(**summary)
+
+
+@app.get("/api/analytics/yearly", response_model=YearlyBalanceResponse)
+async def get_yearly_balance(
+    year: str | None = Query(default=None, description="Ano no formato YYYY"),
+    session: AsyncSession = Depends(get_db_session),
+) -> YearlyBalanceResponse:
+    """Retorna o saldo total ao fim de cada mês do ano.
+
+    Meses fechados e o mês corrente vêm do saldo realizado (snapshot bancário
+    + ledger); meses futuros são projetados a partir do último saldo realizado
+    somando o líquido dos lançamentos pendentes de cada mês. Sempre devolve os
+    12 meses, com ``is_projected`` marcando os pontos projetados.
+
+    Args:
+        year: Ano no formato YYYY (padrão: ano corrente).
+        session: Sessão injetada pelo FastAPI.
+
+    Raises:
+        HTTPException: 422 quando o ano não está no formato YYYY.
+
+    Returns:
+        Série anual de saldos, conforme `YearlyBalanceResponse`.
+    """
+    try:
+        yearly = await FinanceRepository(session).get_yearly_balance(year=year)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return YearlyBalanceResponse(**yearly)
 
 
 @app.post("/api/accounts/{account_name}/balance", response_model=BalanceUpdateResponse)

@@ -561,6 +561,15 @@ h1 {
   font-size: 0.8rem;
 }
 
+/* Marca se o ponto do gráfico é realizado ou projetado. */
+.tooltip-badge {
+  margin: 2px 0 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
 .tooltip-title {
   font-weight: 700;
   color: var(--text-main);
