@@ -187,6 +187,28 @@ async def test_realizado_ignora_pendentes_e_inclui_posted(yearly_session):
 
 
 @pytest.mark.anyio
+async def test_pontos_diarios_respeitam_o_recorte_do_mes(yearly_session):
+    session, _ = yearly_session
+
+    result = await FinanceRepository(session).get_yearly_balance(
+        year=str(TEST_YEAR), today=TODAY
+    )
+    months = {item["month"]: item for item in result["items"]}
+
+    # Meses fechados vêm inteiros; o mês corrente para em hoje; futuros vêm
+    # com a projeção completa do mês.
+    assert len(months["2050-01"]["points"]) == 31
+    assert len(months["2050-02"]["points"]) == 28
+    assert len(months["2050-03"]["points"]) == 15
+    assert months["2050-03"]["points"][-1]["day"] == 15
+    assert len(months["2050-04"]["points"]) == 30
+    assert months["2050-02"]["is_projected"] is False
+    assert months["2050-04"]["is_projected"] is True
+    # O saldo do mês é sempre o último ponto da série.
+    assert months["2050-02"]["balance"] == months["2050-02"]["points"][-1]["balance"]
+
+
+@pytest.mark.anyio
 async def test_ano_invalido_e_rejeitado(yearly_session):
     session, _ = yearly_session
 

@@ -372,38 +372,6 @@ class FinanceRepository:
 
         return accounts_list, total_balance
 
-    async def _total_balance_at(self, ref_date: datetime.date) -> Decimal:
-        """Saldo total somando todas as contas ativas na data de referência."""
-        _, total = await self._accounts_balance_at(ref_date)
-        return total
-
-    async def _pending_net_in_range(
-        self, start: datetime.date, end: datetime.date
-    ) -> Decimal:
-        """Líquido (receitas − despesas) dos lançamentos PENDING no intervalo.
-
-        Espelha a projeção do fluxo de caixa: só receitas/despesas pendentes
-        (transferências ficam fora, pois não alteram o saldo total).
-        """
-        stmt = select(
-            func.coalesce(
-                func.sum(
-                    case(
-                        (Transaction.type == TransactionType.INCOME, Transaction.amount),
-                        else_=-Transaction.amount,
-                    )
-                ),
-                Decimal("0.00"),
-            )
-        ).where(
-            Transaction.status == TransactionStatus.PENDING,
-            Transaction.type.in_([TransactionType.INCOME, TransactionType.EXPENSE]),
-            Transaction.date >= start,
-            Transaction.date < end,
-        )
-        res = await self.session.execute(stmt)
-        return res.scalar_one()
-
     async def get_yearly_balance(
         self, year: Optional[str] = None, today: Optional[datetime.date] = None
     ) -> dict[str, Any]:
@@ -437,43 +405,51 @@ class FinanceRepository:
                 raise ValueError("Use o ano no formato YYYY (ex.: 2026).") from exc
 
         items = []
-        anchor: Optional[Decimal] = None  # último saldo realizado (âncora da projeção)
+        # Encadeia a projeção: cada mês futuro parte do fechamento do anterior.
+        running_balance: Optional[float] = None
 
         for month in range(1, 13):
+            month_key = f"{target_year:04d}-{month:02d}"
             month_first = datetime.date(target_year, month, 1)
-            month_end = (
-                datetime.date(target_year, 12, 31)
-                if month == 12
-                else datetime.date(target_year, month + 1, 1) - datetime.timedelta(days=1)
-            )
 
-            if month_end < ref_today:
-                # Mês já fechado: saldo realizado no último dia do mês.
-                balance = await self._total_balance_at(month_end)
-                is_projected = False
-                anchor = balance
-            elif month_first <= ref_today:
-                # Mês corrente: realizado até hoje.
-                balance = await self._total_balance_at(ref_today)
-                is_projected = False
-                anchor = balance
-            else:
-                # Mês futuro: projeta a partir da âncora + líquido PENDING do mês.
-                if anchor is None:
-                    anchor = await self._total_balance_at(ref_today)
-                next_first = (
-                    datetime.date(target_year + 1, 1, 1)
-                    if month == 12
-                    else datetime.date(target_year, month + 1, 1)
+            if month_first > ref_today.replace(day=1):
+                # Mês futuro: projeta a partir do fechamento do mês anterior.
+                if running_balance is None:
+                    _, total = await self._accounts_balance_at(ref_today)
+                    running_balance = float(total)
+                flow = await self._month_cash_flow(
+                    month_key, ref_today, anchor_override=running_balance
                 )
-                anchor = anchor + await self._pending_net_in_range(month_first, next_first)
-                balance = anchor
+                points = [
+                    {"day": day["day"], "balance": round(day["projected_balance"], 2)}
+                    for day in flow["days"]
+                ]
                 is_projected = True
+            elif (target_year, month) == (ref_today.year, ref_today.month):
+                # Mês corrente: realizado até hoje.
+                flow = await self._month_cash_flow(month_key, ref_today)
+                points = [
+                    {"day": day["day"], "balance": round(day["realized_balance"], 2)}
+                    for day in flow["days"]
+                    if day["day"] <= ref_today.day
+                ]
+                is_projected = False
+            else:
+                # Mês fechado: realizado no mês inteiro.
+                flow = await self._month_cash_flow(month_key, ref_today)
+                points = [
+                    {"day": day["day"], "balance": round(day["realized_balance"], 2)}
+                    for day in flow["days"]
+                ]
+                is_projected = False
 
+            balance = points[-1]["balance"] if points else 0.0
+            running_balance = balance
             items.append({
-                "month": f"{target_year:04d}-{month:02d}",
-                "balance": round(float(balance), 2),
+                "month": month_key,
+                "balance": balance,
                 "is_projected": is_projected,
+                "points": points,
             })
 
         return {"year": str(target_year), "items": items}
@@ -759,6 +735,28 @@ class FinanceRepository:
         else:
             target_month = today.strftime("%Y-%m")
 
+        return await self._month_cash_flow(target_month, today)
+
+    async def _month_cash_flow(
+        self,
+        target_month: str,
+        today: datetime.date,
+        anchor_override: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Fluxo de caixa de um mês com "hoje" injetável.
+
+        Extraído de `get_cash_flow` para que a série anual reutilize exatamente
+        a mesma conta (e receba uma data de referência controlada nos testes).
+
+        Args:
+            target_month: Mês normalizado no formato YYYY-MM.
+            today: Data que define realizado x projetado.
+            anchor_override: Saldo âncora já calculado (encadeia a projeção de
+                meses futuros a partir do fechamento do mês anterior).
+
+        Returns:
+            Mesmo dicionário devolvido por `get_cash_flow`.
+        """
         year, mon = int(target_month.split("-")[0]), int(target_month.split("-")[1])
         start_date = datetime.date(year, mon, 1)
         if mon == 12:
@@ -825,19 +823,29 @@ class FinanceRepository:
         # Ancora: saldo total na data de transicao (reutiliza o calculo
         # oficial do dashboard via snapshots + ledger, sem duplicar logica).
         # Mes futuro nao tem dia confirmado: ancora no saldo de hoje e toda
-        # a serie vira projecao.
-        summary = await self.get_dashboard_summary(month=month, date=date)
-        anchor_total = float(summary["total_balance"])
-        posted_net = await _net_by_day(TransactionStatus.POSTED)
-        pending_net = await _net_by_day(TransactionStatus.PENDING)
+        # a serie vira projecao. A data e passada explicitamente para que o
+        # helper aceite um "hoje" injetado (testes de anos futuros).
         transition_date: str | None
         if target_month > today.strftime("%Y-%m"):
             transition_day = 0
             transition_date = None
-            start_balance = round(anchor_total, 2)
+            anchor_date = today
         else:
             transition_day = min(today.day, last_day) if target_month == today.strftime("%Y-%m") else last_day
-            transition_date = datetime.date(year, mon, transition_day).isoformat()
+            anchor_date = datetime.date(year, mon, transition_day)
+            transition_date = anchor_date.isoformat()
+
+        if anchor_override is not None:
+            anchor_total = float(anchor_override)
+        else:
+            summary = await self.get_dashboard_summary(date=anchor_date.isoformat())
+            anchor_total = float(summary["total_balance"])
+        posted_net = await _net_by_day(TransactionStatus.POSTED)
+        pending_net = await _net_by_day(TransactionStatus.PENDING)
+
+        if transition_day == 0:
+            start_balance = round(anchor_total, 2)
+        else:
             posted_to_transition = round(sum(
                 net for day, net in posted_net.items() if day <= transition_day
             ), 2)

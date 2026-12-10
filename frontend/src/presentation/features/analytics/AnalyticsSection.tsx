@@ -1,7 +1,7 @@
 import React from 'react';
 import { CategoryDonutChart } from './CategoryDonutChart';
 import { MonthlyTrendChart } from './MonthlyTrendChart';
-import { AnnualBalanceChart } from './AnnualBalanceChart';
+import { AnnualBalanceCarousel } from './AnnualBalanceCarousel';
 import { useAnalytics } from '../../../application/hooks/useAnalytics';
 import { FinancialSummary } from '../../../domain/value-objects/FinancialSummary';
 
@@ -19,7 +19,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ month, summa
     <section className="analytics-section">
       <CategoryDonutChart data={categoryData} totalExpenses={totalExpenses} />
       <MonthlyTrendChart summary={summary} />
-      <AnnualBalanceChart year={year} />
+      <AnnualBalanceCarousel year={year} />
     </section>
   );
 };
