@@ -1,12 +1,28 @@
+import { lazy } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AppShell } from './presentation/components/navigation/AppShell';
-import { DashboardPage } from './presentation/pages/DashboardPage';
-import { ExtratoPage } from './presentation/pages/ExtratoPage';
-import { AnalyticsPage } from './presentation/pages/AnalyticsPage';
-import { DiviasPage } from './presentation/pages/DiviasPage';
-import { LancarPage } from './presentation/pages/LancarPage';
-import { SettingsPage } from './presentation/pages/SettingsPage';
+
+// Cada página vira um chunk próprio: o bundle inicial so carrega a rota atual.
+// (Recharts, usado em Dashboard/Analytics, so entra quando a rota abre.)
+const DashboardPage = lazy(() =>
+  import('./presentation/pages/DashboardPage').then((module) => ({ default: module.DashboardPage }))
+);
+const ExtratoPage = lazy(() =>
+  import('./presentation/pages/ExtratoPage').then((module) => ({ default: module.ExtratoPage }))
+);
+const AnalyticsPage = lazy(() =>
+  import('./presentation/pages/AnalyticsPage').then((module) => ({ default: module.AnalyticsPage }))
+);
+const DiviasPage = lazy(() =>
+  import('./presentation/pages/DiviasPage').then((module) => ({ default: module.DiviasPage }))
+);
+const LancarPage = lazy(() =>
+  import('./presentation/pages/LancarPage').then((module) => ({ default: module.LancarPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./presentation/pages/SettingsPage').then((module) => ({ default: module.SettingsPage }))
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
