@@ -1,13 +1,18 @@
-import React, { useState } from 'react';
+import React, { lazy, useState } from 'react';
 import { useDashboard } from '../../application/hooks/useDashboard';
 import { useCashFlow } from '../../application/hooks/useCashFlow';
 import { useUpdateAccountBalance } from '../../application/hooks/useUpdateAccountBalance';
 import { KpiCardsGrid } from '../features/dashboard/KpiCardsGrid';
-import { CashFlowChart } from '../features/dashboard/CashFlowChart';
 import { AccountsGrid } from '../features/dashboard/AccountsGrid';
 import { PeriodSelector } from '../features/dashboard/PeriodSelector';
 import { currentPeriod } from '../shared/period';
+import { DeferredMount } from '../shared/DeferredMount';
 import { DailyLimitCard } from '../features/dashboard/DailyLimitCard';
+
+// Recharts pesa ~346 kB: só é importado quando o gráfico se aproxima da tela.
+const CashFlowChart = lazy(() =>
+  import('../features/dashboard/CashFlowChart').then((module) => ({ default: module.CashFlowChart }))
+);
 
 export const DashboardPage: React.FC = () => {
   const [selectedPeriod, setSelectedPeriod] = useState(currentPeriod());
@@ -38,7 +43,9 @@ export const DashboardPage: React.FC = () => {
       {!isEmpty && <DailyLimitCard summary={summary} loading={loading} />}
 
       {(!isEmpty || (cashFlow?.has_projection ?? false) || cashFlowLoading) && (
-        <CashFlowChart data={cashFlow} loading={cashFlowLoading} />
+        <DeferredMount>
+          <CashFlowChart data={cashFlow} loading={cashFlowLoading} />
+        </DeferredMount>
       )}
 
       {isEmpty ? (
