@@ -434,12 +434,41 @@ async def get_cash_flow(
 @app.get("/api/reports/export-excel")
 async def export_excel_report(
     month: str | None = Query(default=None),
-    session: AsyncSession = Depends(get_db_session)
+    category: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    description: str | None = Query(default=None),
+    account: str | None = Query(default=None),
+    payment: str | None = Query(default=None),
+    tx_type: str | None = Query(default=None, alias="type"),
+    amount_min: float | None = Query(default=None),
+    amount_max: float | None = Query(default=None),
+    category_column: str | None = Query(
+        default=None, description="Filtro de coluna de categoria"
+    ),
+    columns: str | None = Query(
+        default=None, description="Colunas do extrato, separadas por virgula"
+    ),
+    session: AsyncSession = Depends(get_db_session),
 ):
-    """Gera e baixa o relatório financeiro em .xlsx do mês (ou atual).
+    """Gera e baixa um .xlsx: relatório mensal ou o Extrato como está na tela.
+
+    Quando `columns` vem preenchido, exporta apenas a visão atual do Extrato
+    (colunas escolhidas + filtros ativos). Sem `columns`, gera o relatório
+    mensal completo, comportamento anterior.
 
     Args:
         month: Mês no formato YYYY-MM.
+        category: Substring da categoria.
+        status: "Sim" (pago) ou "Não" (pendente).
+        search: Substring da descrição ou observações.
+        description: Substring apenas da descrição.
+        account: Substring do nome da conta.
+        payment: Substring da forma de pagamento.
+        tx_type: Despesa, Receita ou Transferência.
+        amount_min: Valor mínimo.
+        amount_max: Valor máximo.
+        columns: Colunas do Extrato, separadas por vírgula.
         session: Sessão injetada pelo FastAPI.
 
     Raises:
@@ -449,8 +478,30 @@ async def export_excel_report(
         Stream do arquivo Excel para download.
     """
     try:
-        report_stream = await ExcelExportService.generate_financial_report(session, month=month)
-        filename = f"finscope_relatorio_{month or datetime.date.today().strftime('%Y-%m')}.xlsx"
+        if columns:
+            selected = [item.strip() for item in columns.split(",") if item.strip()]
+            report_stream = await ExcelExportService.generate_statement_report(
+                session,
+                columns=selected,
+                month=month,
+                category=category,
+                status=status,
+                search=search,
+                description=description,
+                account=account,
+                payment_method=payment,
+                tx_type=tx_type,
+                amount_min=amount_min,
+                amount_max=amount_max,
+                category_column=category_column,
+            )
+            filename = f"finscope_extrato_{month or datetime.date.today().strftime('%Y-%m')}.xlsx"
+        else:
+            report_stream = await ExcelExportService.generate_financial_report(
+                session, month=month
+            )
+            filename = f"finscope_relatorio_{month or datetime.date.today().strftime('%Y-%m')}.xlsx"
+
         return StreamingResponse(
             report_stream,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
