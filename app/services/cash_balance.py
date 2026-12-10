@@ -31,18 +31,24 @@ def compute_cash_balance(
     year: int,
     month: int,
     transition_day: int,
+    realized_by_day: dict[int, float] | None = None,
 ) -> list[dict[str, float | int | str | None]]:
     """Calcula a serie diaria de saldo realizado e projetado.
 
     Args:
         start_balance: Saldo no dia anterior ao inicio do mes.
         posted_net_by_day: Mapa dia -> (receitas - despesas) confirmadas.
+            Ignorado quando `realized_by_day` e informado.
         pending_net_by_day: Mapa dia -> (receitas - despesas) pendentes.
         year: Ano do periodo.
         month: Mes do periodo (1-12).
         transition_day: Ultimo dia com dados confirmados. Dias acima dele
             tem realized None. Use 0 quando nao ha dia confirmado (mes
             futuro) e o ultimo dia do mes quando tudo esta confirmado.
+        realized_by_day: Saldo realizado ja calculado por dia (snapshot +
+            ledger). Quando informado, substitui a soma de `start_balance`
+            com os liquidos diarios — e o caminho usado pelo dashboard, que
+            precisa respeitar os snapshots bancarios no meio do mes.
 
     Returns:
         Lista com um item por dia do mes, cada um com day, date,
@@ -61,11 +67,18 @@ def compute_cash_balance(
         net for day, net in pending_net_by_day.items() if day <= transition_day
     ), 2)
     realized_at_transition = round(start_balance, 2)
+    if realized_by_day and transition_day in realized_by_day:
+        realized_at_transition = round(realized_by_day[transition_day], 2)
     series = []
     for day in range(1, last_day + 1):
         running_posted = round(running_posted + posted_net_by_day.get(day, 0.0), 2)
         if day <= transition_day:
-            realized: float | None = round(start_balance + running_posted, 2)
+            if realized_by_day is not None:
+                realized: float | None = round(
+                    realized_by_day.get(day, start_balance + running_posted), 2
+                )
+            else:
+                realized = round(start_balance + running_posted, 2)
             realized_at_transition = realized
             projected: float | None = realized if day == transition_day else None
         else:

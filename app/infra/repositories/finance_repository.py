@@ -196,6 +196,106 @@ class FinanceRepository:
         )
         return (await self.session.execute(stmt)).scalar_one()
 
+    async def _accounts_balance_series(
+        self, start: datetime.date, end: datetime.date
+    ) -> dict[datetime.date, Decimal]:
+        """Saldo total por dia no intervalo, respeitando snapshots bancários.
+
+        Mesma regra de `_accounts_balance_at`, mas calculada em uma passada:
+        cada snapshot redefine o saldo da conta naquele dia (lançamentos do
+        próprio dia já estão nele); entre snapshots o saldo anda com o ledger.
+        Sem isso, reconstruir "de trás para frente" a partir do saldo final
+        ignora os snapshots do meio do mês e desloca a curva.
+
+        Args:
+            start: Primeiro dia do intervalo (inclusive).
+            end: Último dia do intervalo (inclusive).
+
+        Returns:
+            Mapa data -> saldo total consolidado.
+        """
+        accounts = (
+            await self.session.execute(
+                select(Account).where(Account.is_active == True)
+            )
+        ).scalars().all()
+        if not accounts:
+            return {}
+
+        account_ids = [account.id for account in accounts]
+        snapshots = (
+            await self.session.execute(
+                select(
+                    AccountBalanceSnapshot.account_id,
+                    AccountBalanceSnapshot.snapshot_date,
+                    AccountBalanceSnapshot.balance,
+                )
+                .where(
+                    AccountBalanceSnapshot.account_id.in_(account_ids),
+                    AccountBalanceSnapshot.snapshot_date <= end,
+                )
+                .order_by(AccountBalanceSnapshot.snapshot_date)
+            )
+        ).all()
+        net_rows = (
+            await self.session.execute(
+                select(
+                    Transaction.account_id,
+                    Transaction.date,
+                    func.coalesce(func.sum(_balance_delta_case()), Decimal("0.00")),
+                )
+                .where(
+                    Transaction.status == TransactionStatus.POSTED,
+                    Transaction.account_id.in_(account_ids),
+                    Transaction.date <= end,
+                )
+                .group_by(Transaction.account_id, Transaction.date)
+            )
+        ).all()
+
+        snapshots_by_account: dict[uuid.UUID, dict[datetime.date, Decimal]] = {}
+        for account_id, snapshot_date, balance in snapshots:
+            snapshots_by_account.setdefault(account_id, {})[snapshot_date] = balance
+
+        nets: dict[tuple[uuid.UUID, datetime.date], Decimal] = {
+            (account_id, tx_date): total for account_id, tx_date, total in net_rows
+        }
+
+        # Saldo de cada conta no dia anterior ao intervalo: último snapshot
+        # anterior + ledger posterior, ou saldo inicial + ledger.
+        day_before = start - datetime.timedelta(days=1)
+        current: dict[uuid.UUID, Decimal] = {}
+        for account in accounts:
+            account_snaps = snapshots_by_account.get(account.id, {})
+            prior = [day for day in account_snaps if day <= day_before]
+            ledger_before = sum(
+                (
+                    total
+                    for (acc_id, tx_date), total in nets.items()
+                    if acc_id == account.id
+                    and tx_date <= day_before
+                    and (not prior or tx_date > max(prior))
+                ),
+                Decimal("0.00"),
+            )
+            base = account_snaps[max(prior)] if prior else account.initial_balance
+            current[account.id] = base + ledger_before
+
+        series: dict[datetime.date, Decimal] = {}
+        day = start
+        while day <= end:
+            for account in accounts:
+                snapshot_balance = snapshots_by_account.get(account.id, {}).get(day)
+                if snapshot_balance is not None:
+                    # Snapshot manda: já inclui o movimento do próprio dia.
+                    current[account.id] = snapshot_balance
+                else:
+                    current[account.id] += nets.get((account.id, day), Decimal("0.00"))
+            series[day] = sum(current.values(), Decimal("0.00"))
+            day += datetime.timedelta(days=1)
+
+        return series
+
     async def get_dashboard_summary(self, month: Optional[str] = None, date: Optional[str] = None) -> dict[str, Any]:
         """Calcula o resumo do dashboard na data de referência.
 
@@ -860,12 +960,12 @@ class FinanceRepository:
             bucket = per_day.setdefault(key, {"income": 0.0, "expense": 0.0})
             bucket["income" if tx_type == TransactionType.INCOME else "expense"] = float(total)
 
-        # Ancora: saldo total na data de transicao (reutiliza o calculo
-        # oficial do dashboard via snapshots + ledger, sem duplicar logica).
-        # Mes futuro nao tem dia confirmado: ancora no saldo de hoje e toda
-        # a serie vira projecao. A data e passada explicitamente para que o
-        # helper aceite um "hoje" injetado (testes de anos futuros).
+        # Serie realizada reconstruida PARA FRENTE: cada snapshot redefine a
+        # base no seu dia, e entre snapshots o saldo anda com o ledger. Mes
+        # futuro nao tem dia confirmado: ancora no saldo de hoje e toda a
+        # serie vira projecao.
         transition_date: str | None
+        realized_by_day: dict[int, float] | None = None
         if target_month > today.strftime("%Y-%m"):
             transition_day = 0
             transition_date = None
@@ -875,29 +975,36 @@ class FinanceRepository:
             anchor_date = datetime.date(year, mon, transition_day)
             transition_date = anchor_date.isoformat()
 
-        if anchor_override is not None:
-            anchor_total = float(anchor_override)
-        else:
-            summary = await self.get_dashboard_summary(date=anchor_date.isoformat())
-            anchor_total = float(summary["total_balance"])
-        posted_net = await _net_by_day(TransactionStatus.POSTED)
         pending_net = await _net_by_day(TransactionStatus.PENDING)
 
         if transition_day == 0:
-            start_balance = round(anchor_total, 2)
+            if anchor_override is not None:
+                start_balance = round(float(anchor_override), 2)
+            else:
+                _, anchor_total = await self._accounts_balance_at(anchor_date)
+                start_balance = round(float(anchor_total), 2)
         else:
-            posted_to_transition = round(sum(
-                net for day, net in posted_net.items() if day <= transition_day
-            ), 2)
-            start_balance = round(anchor_total - posted_to_transition, 2)
+            series = await self._accounts_balance_series(
+                datetime.date(year, mon, 1), anchor_date
+            )
+            start_balance = round(float(series.get(datetime.date(year, mon, 1), Decimal("0.00"))), 2)
+            realized_by_day = {
+                day.day: float(balance) for day, balance in series.items()
+            }
+            if anchor_override is not None:
+                # Encadeia projecao de meses futuros a partir do fechamento anterior.
+                shift = float(anchor_override) - start_balance
+                realized_by_day = {day: value + shift for day, value in realized_by_day.items()}
+                start_balance = round(float(anchor_override), 2)
 
         balance_series = compute_cash_balance(
             start_balance=start_balance,
-            posted_net_by_day=posted_net,
+            posted_net_by_day={},
             pending_net_by_day=pending_net,
             year=year,
             month=mon,
             transition_day=transition_day,
+            realized_by_day=realized_by_day,
         )
         balance_by_day = {item["day"]: item for item in balance_series}
         has_projection = any(
