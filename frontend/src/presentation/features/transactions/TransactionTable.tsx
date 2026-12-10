@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Transaction } from '../../../domain/entities/Transaction';
 import { Badge } from '../../components/ui/Badge';
 import { Search, Pencil } from 'lucide-react';
+import { currentPeriod } from '../dashboard/PeriodSelector';
 import type { FilterOptions } from '../../../domain/repositories/ITransactionRepository';
 
 interface TransactionTableProps {
@@ -47,6 +48,26 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     return dateStr;
   };
 
+  const formatMonth = (month: string) => {
+    const [yearStr, monthStr] = month.split('-');
+    if (!yearStr || !monthStr) return month;
+    const label = new Intl.DateTimeFormat('pt-BR', { month: 'short', year: 'numeric' }).format(
+      new Date(Number(yearStr), Number(monthStr) - 1, 1)
+    );
+    const normalized = label.replace('.', '').replace(' de ', '/');
+    return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+  };
+
+  // O mês atual nem sempre tem lançamentos (logo, não vem em filterOptions),
+  // mas precisa aparecer como opção para o extrato abrir no mês corrente.
+  const monthOptions = useMemo(() => {
+    const months = new Set(filterOptions?.months ?? []);
+    months.add(currentPeriod());
+    return Array.from(months)
+      .filter(Boolean)
+      .sort((a, b) => b.localeCompare(a));
+  }, [filterOptions?.months]);
+
   return (
     <section className="transactions-section glass-panel card-hover">
       <div className="section-header-wrap">
@@ -69,8 +90,8 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
               onChange={(e) => onMonthChange(e.target.value)}
             >
               <option value="">Todos Meses</option>
-              {filterOptions?.months.map((m) => (
-                <option key={m} value={m}>{m}</option>
+              {monthOptions.map((m) => (
+                <option key={m} value={m}>{formatMonth(m)}</option>
               ))}
             </select>
 

@@ -288,6 +288,45 @@ h1 {
   opacity: 0.65;
 }
 
+/* Acao de cabecalho de pagina — mesmo linguagem visual dos pills do periodo */
+.page-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 8px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+  white-space: nowrap;
+}
+
+.page-action-btn svg {
+  flex-shrink: 0;
+}
+
+.page-action-btn:hover {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(16, 185, 129, 0.45);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.18);
+}
+
+.page-action-btn:active {
+  transform: translateY(0);
+}
+
+.page-action-btn:focus-visible {
+  outline: 2px solid rgba(16, 185, 129, 0.6);
+  outline-offset: 2px;
+}
+
 /* ─── KPI CARDS ─────────────────────────────────────── */
 /* Mobile: 2 columns */
 .kpi-grid {

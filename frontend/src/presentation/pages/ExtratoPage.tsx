@@ -4,10 +4,11 @@ import { TransactionTable } from '../features/transactions/TransactionTable';
 import { ImportExtratoModal } from '../features/transactions/ImportExtratoModal';
 import { EditTransactionModal } from '../features/transactions/EditTransactionModal';
 import { DownloadCloud } from 'lucide-react';
+import { currentPeriod } from '../features/dashboard/PeriodSelector';
 import type { Transaction } from '../../domain/entities/Transaction';
 
 export const ExtratoPage: React.FC = () => {
-  const [selectedMonth, setSelectedMonth] = useState('2026-08');
+  const [selectedMonth, setSelectedMonth] = useState(currentPeriod);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -24,17 +25,17 @@ export const ExtratoPage: React.FC = () => {
 
   return (
     <div className="page-content">
-      <div className="page-header" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="page-header">
         <div className="page-title-group">
           <h1 className="page-title">Extrato</h1>
           <p className="page-subtitle">Todos os seus lançamentos</p>
         </div>
-        <button 
-          className="btn btn-outline" 
+        <button
+          type="button"
+          className="page-action-btn"
           onClick={() => setIsImportModalOpen(true)}
-          style={{ display: 'flex', gap: '8px', alignItems: 'center' }}
         >
-          <DownloadCloud size={20} />
+          <DownloadCloud size={18} aria-hidden="true" />
           <span>Importar Extrato</span>
         </button>
       </div>

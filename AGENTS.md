@@ -44,6 +44,12 @@ aspas é a origem mais comum de literais como `'''INCOME'''`.
 ## Validação antes de PR
 
 ```bash
+make check   # uv run pytest + npm run lint + npm run build
+```
+
+Ou manualmente:
+
+```bash
 uv run pytest
 cd frontend && npm run lint && npm run build
 ```

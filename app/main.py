@@ -1,10 +1,11 @@
 from pathlib import Path
 from typing import Any
 import datetime
+import hashlib
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Query, File, UploadFile, Depends
+from fastapi import FastAPI, HTTPException, Query, File, UploadFile, Depends, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -577,20 +578,96 @@ async def confirm_import(
 # ============================================================================
 # FRONTEND SERVING
 # ============================================================================
+# Os assets do Vite têm hash no nome (index-DW-xOgHF.css), então o conteúdo
+# daquele arquivo nunca muda: pode ficar em cache para sempre.
+ASSETS_CACHE_CONTROL = "public, max-age=31536000, immutable"
+
+# Já o index.html aponta para os hashes atuais. Ele precisa ser revalidado a
+# cada deploy; com ETag o browser recebe 304 e não baixa o HTML de novo.
+INDEX_CACHE_CONTROL = "no-cache"
+
+
+def _index_etag(path: Path) -> str:
+    """ETag forte do index, derivado de mtime e tamanho do arquivo.
+
+    Args:
+        path: Caminho do `index.html`.
+
+    Returns:
+        O ETag entre aspas, pronto para o cabeçalho `ETag`.
+    """
+    stat = path.stat()
+    base = f"{stat.st_mtime_ns}-{stat.st_size}"
+    return f'"{hashlib.md5(base.encode(), usedforsecurity=False).hexdigest()}"'
+
+
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """Compara o `If-None-Match` da requisição com o ETag atual.
+
+    Args:
+        if_none_match: Valor cru do cabeçalho, que pode listar vários ETags.
+        etag: ETag atual do recurso.
+
+    Returns:
+        `True` quando o cliente já tem a versão atual e merece um 304.
+    """
+    if not if_none_match:
+        return False
+    if if_none_match.strip() == "*":
+        return True
+    candidates = {
+        candidate.strip().removeprefix("W/")
+        for candidate in if_none_match.split(",")
+    }
+    return etag in candidates
+
+
+class ImmutableStaticFiles(StaticFiles):
+    """Serve arquivos estáticos versionados por hash com cache de longo prazo."""
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        """Adiciona o `Cache-Control` imutável às respostas bem-sucedidas.
+
+        Args:
+            path: Caminho relativo do arquivo dentro do diretório montado.
+            scope: Escopo ASGI da requisição.
+
+        Returns:
+            A resposta do arquivo, com o cabeçalho de cache aplicado.
+        """
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = ASSETS_CACHE_CONTROL
+        return response
+
+
 if FRONTEND_DIST.exists():
-    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+    app.mount(
+        "/assets",
+        ImmutableStaticFiles(directory=FRONTEND_DIST / "assets"),
+        name="assets",
+    )
 
     @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_react_app(full_path: str) -> FileResponse:
+    async def serve_react_app(full_path: str, request: Request) -> Response:
         """Serve o SPA para qualquer rota não-API (fallback do frontend).
 
         Args:
             full_path: Caminho requisitado (ignorado, sempre devolve o index).
+            request: Requisição, usada para checar o `If-None-Match`.
 
         Returns:
-            O `index.html` do build do frontend.
+            O `index.html` do build do frontend, ou `304` quando o cliente já
+            tem a versão atual. Sempre com `Cache-Control: no-cache`.
         """
-        return FileResponse(FRONTEND_DIST / "index.html")
+        index_path = FRONTEND_DIST / "index.html"
+        etag = _index_etag(index_path)
+        headers = {"Cache-Control": INDEX_CACHE_CONTROL, "ETag": etag}
+
+        if _etag_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+
+        return FileResponse(index_path, headers=headers)
 else:
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
