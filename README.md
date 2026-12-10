@@ -84,9 +84,26 @@ Se preferir o backend fora do Docker, o banco continua no container:
 ```bash
 docker compose up -d postgres
 uv sync
+uv run python -m scripts.init_db          # schema em banco vazio
 uv run pytest
 uv run uvicorn app.main:app --reload   # http://localhost:8000
 ```
+
+## CI (GitHub Actions)
+
+O workflow `.github/workflows/ci.yml` roda em todo pull request e em push para
+`main`:
+
+1. sobe um PostgreSQL 16 efêmero como service container;
+2. `uv sync --frozen` e `uv run python -m scripts.init_db` (schema a partir dos
+   modelos, já que o diretório de migrações está vazio);
+3. `npm ci` no frontend;
+4. `make check` — pytest, lint e build.
+
+Como o banco nasce vazio a cada execução, os testes precisam ser
+autossuficientes: criar e desfazer seus próprios dados. `scripts/init_db.py` é
+só para ambientes descartáveis — mudanças de schema em produção continuam
+passando por migração.
 
 ## Workflow: dev e produção
 
