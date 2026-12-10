@@ -1,16 +1,11 @@
 import React from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { currentPeriod } from '../../shared/period';
 
 interface PeriodSelectorProps {
   value: string;
   onChange: (period: string) => void;
 }
-
-export const currentPeriod = (): string => {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  return `${now.getFullYear()}-${month}`;
-};
 
 const shiftPeriod = (period: string, delta: number): string => {
   const [yearStr, monthStr] = period.split('-');

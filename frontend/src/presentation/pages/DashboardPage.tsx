@@ -5,7 +5,8 @@ import { useUpdateAccountBalance } from '../../application/hooks/useUpdateAccoun
 import { KpiCardsGrid } from '../features/dashboard/KpiCardsGrid';
 import { CashFlowChart } from '../features/dashboard/CashFlowChart';
 import { AccountsGrid } from '../features/dashboard/AccountsGrid';
-import { PeriodSelector, currentPeriod } from '../features/dashboard/PeriodSelector';
+import { PeriodSelector } from '../features/dashboard/PeriodSelector';
+import { currentPeriod } from '../shared/period';
 import { DailyLimitCard } from '../features/dashboard/DailyLimitCard';
 
 export const DashboardPage: React.FC = () => {
