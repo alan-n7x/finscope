@@ -95,6 +95,7 @@ class BalanceUpdateResponse(BaseModel):
 
 
 class DebtItem(BaseModel):
+    id: str
     creditor: str
     type: str
     balance: float
@@ -102,6 +103,11 @@ class DebtItem(BaseModel):
     due_date: str
     priority: str
     status: str
+
+
+class DebtDeleteResponse(BaseModel):
+    id: str
+    deleted: bool = True
 
 
 class CashFlowDay(BaseModel):

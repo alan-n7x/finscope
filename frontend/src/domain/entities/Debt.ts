@@ -1,4 +1,5 @@
 export interface DebtProps {
+  id: string;
   creditor: string;
   type: string;
   balance: number;
@@ -16,6 +17,7 @@ export class Debt {
   }
 
   get creditor(): string { return this.props.creditor; }
+  get id(): string { return this.props.id; }
   get type(): string { return this.props.type; }
   get balance(): number { return this.props.balance; }
   get installment(): number { return this.props.installment; }
