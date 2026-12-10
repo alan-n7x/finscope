@@ -1614,6 +1614,16 @@ h2 {
   width: 100%;
 }
 
+/* Slot que reserva espaço para blocos carregados ao entrar na viewport. */
+.deferred-slot {
+  min-height: 320px;
+}
+
+.chart-skeleton {
+  height: 320px;
+  width: 100%;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
