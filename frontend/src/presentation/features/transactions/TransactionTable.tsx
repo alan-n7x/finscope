@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Transaction } from '../../../domain/entities/Transaction';
 import { Badge } from '../../components/ui/Badge';
 import { Search, Pencil } from 'lucide-react';
@@ -64,6 +65,64 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   const { layout, visible, toggle, move, moveBefore, reset } = useColumnLayout();
   const [draggingColumn, setDraggingColumn] = useState<ColumnKey | null>(null);
 
+  // Rolagem horizontal espelhada: a barra nativa fica na base da tabela, longe
+  // demais em tabelas grandes. O espelho fica preso na base da viewport.
+  const tableContainerRef = useRef<HTMLDivElement>(null);
+  const scrollMirrorRef = useRef<HTMLDivElement>(null);
+  const [scrollWidth, setScrollWidth] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const [mirrorBox, setMirrorBox] = useState<{ left: number; width: number } | null>(null);
+  const [tableVisible, setTableVisible] = useState(false);
+
+  useEffect(() => {
+    const node = tableContainerRef.current;
+    if (!node) return;
+
+    const update = () => {
+      const rect = node.getBoundingClientRect();
+      setScrollWidth(node.scrollWidth);
+      setViewportWidth(node.clientWidth);
+      setMirrorBox({ left: rect.left, width: rect.width });
+    };
+
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [visible.length]);
+
+  // A barra espelhada só aparece enquanto a tabela está em tela.
+  useEffect(() => {
+    const node = tableContainerRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setTableVisible(entry.isIntersecting),
+      { threshold: 0 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const syncScroll = (source: 'table' | 'mirror') => {
+    const table = tableContainerRef.current;
+    const mirror = scrollMirrorRef.current;
+    if (!table || !mirror) return;
+    if (source === 'table' && Math.abs(mirror.scrollLeft - table.scrollLeft) > 1) {
+      mirror.scrollLeft = table.scrollLeft;
+    }
+    if (source === 'mirror' && Math.abs(table.scrollLeft - mirror.scrollLeft) > 1) {
+      table.scrollLeft = mirror.scrollLeft;
+    }
+  };
+
+  const canScroll = scrollWidth > viewportWidth + 1;
+
   // O mês atual nem sempre tem lançamentos (logo, não vem em filterOptions),
   // mas precisa aparecer como opção para o extrato abrir no mês corrente.
   const monthOptions = useMemo(() => {
@@ -127,7 +186,11 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
         </div>
       </div>
 
-      <div className="table-container">
+      <div
+        className="table-container"
+        ref={tableContainerRef}
+        onScroll={() => syncScroll('table')}
+      >
         <table className="data-table">
           <thead>
             <tr>
@@ -150,6 +213,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                     onDragEnd={() => setDraggingColumn(null)}
                     className={`column-header${draggingColumn === key ? ' column-header--dragging' : ''}`}
                   >
+                    {!required && <span className="column-grip" aria-hidden="true" />}
                     {column?.label ?? key}
                   </th>
                 );
@@ -247,6 +311,23 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Portal: o card tem backdrop-filter, que aprisiona position: fixed. */}
+      {canScroll &&
+        tableVisible &&
+        mirrorBox &&
+        createPortal(
+          <div
+            className="table-scroll-mirror"
+            style={{ left: `${mirrorBox.left}px`, width: `${mirrorBox.width}px` }}
+            ref={scrollMirrorRef}
+            onScroll={() => syncScroll('mirror')}
+            aria-hidden="true"
+          >
+            <div className="table-scroll-mirror-inner" style={{ width: `${scrollWidth}px` }} />
+          </div>,
+          document.body
+        )}
     </section>
   );
 };

@@ -916,11 +916,69 @@ h2 {
 .column-header {
   cursor: grab;
   user-select: none;
+  position: relative;
 }
 
 .column-header--dragging {
   opacity: 0.5;
   cursor: grabbing;
+}
+
+/* Alça visível: sem isso o cabeçalho parece texto comum e ninguém descobre
+   que dá para arrastar. */
+.column-grip {
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  margin-right: 7px;
+  border-radius: 2px;
+  background: rgba(148, 163, 184, 0.4);
+  vertical-align: middle;
+  transition: background 0.15s ease;
+}
+
+.column-header:hover .column-grip {
+  background: var(--primary);
+}
+
+/* Espelho da barra horizontal, preso na base da viewport enquanto a tabela
+   está visível. Sincronizado nos dois sentidos com o container. */
+.table-scroll-mirror {
+  position: fixed;
+  bottom: 12px;
+  z-index: 45;
+  height: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.7);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+/* Abaixo de 640px a bottom-nav (64px) ocupa a base da tela. */
+@media (max-width: 639px) {
+  .table-scroll-mirror {
+    bottom: 76px;
+  }
+}
+
+.table-scroll-mirror::-webkit-scrollbar {
+  height: 8px;
+}
+
+.table-scroll-mirror::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+}
+
+.table-scroll-mirror::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.table-scroll-mirror-inner {
+  height: 1px;
 }
 
 /* ─── TABLE ─────────────────────────────────────────── */
