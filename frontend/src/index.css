@@ -26,12 +26,25 @@
   --motion-duration-fast: 200ms;
   --motion-easing-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --card-border: var(--border-color);
-  --card-border-hover: rgba(255, 255, 255, 0.15);
-  --card-shadow: var(--shadow);
-  --card-shadow-hover: 0 14px 36px -12px rgba(0, 0, 0, 0.6);
-  --card-surface-hover: linear-gradient(rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0.025));
+  --card-border-hover: rgba(16, 185, 129, 0.35);
+  /* Elevacao real + sombras em camadas. O card sobe no hover e flutua
+     levemente em repouso; o fluxo do grid nao muda, porque usamos
+     transform/translate (compositor) em vez de margem/posicao. */
+  --card-shadow:
+    0 10px 24px -10px rgba(0, 0, 0, 0.55),
+    0 30px 60px -30px rgba(0, 0, 0, 0.75),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --card-shadow-hover:
+    0 18px 36px -12px rgba(0, 0, 0, 0.6),
+    0 48px 88px -36px rgba(0, 0, 0, 0.8),
+    0 0 46px -12px rgba(16, 185, 129, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --card-lift: translateY(-6px) scale(1.008);
+  --card-surface: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 42%);
+  --card-surface-hover: var(--card-surface);
   --card-transition: border-color var(--motion-duration-fast) var(--motion-easing-standard),
-    box-shadow var(--motion-duration-fast) var(--motion-easing-standard);
+    box-shadow var(--motion-duration-fast) var(--motion-easing-standard),
+    transform var(--motion-duration-fast) var(--motion-easing-standard);
   --focus-ring-color: var(--primary);
 
   --space-xs: 8px;
@@ -85,20 +98,51 @@ body {
 }
 
 /* Padrao global de interacao dos Cards (Design System).
-   Hover de superficie: elevacao + borda + highlight sutil, sem alterar
-   geometria (sem transform/scale). Apenas resposta visual: nao adiciona
-   cursor pointer nem foco a Cards informativos.
-   Contrato para futuro Card clicavel: usar elemento <button> ou
-   role="button" com tabindex, cursor pointer e :active com elevacao
+   Repouso: flutuacao de 3px em ciclo de 7s, com `translate` (roda no
+   compositor e nao recalcula layout).
+   Hover: elevacao real com translate/scale + sombras em camadas + borda
+   verde. A geometria do grid nao muda: `transform` nao afeta o fluxo, so a
+   pintura. A animacao pausa no hover para o card nao tremer sob o cursor.
+   Apenas resposta visual: nao adiciona cursor pointer nem foco a Cards
+   informativos. Contrato para futuro Card clicavel: usar elemento <button>
+   ou role="button" com tabindex, cursor pointer e :active com elevacao
    reduzida; o :focus-visible abaixo ja cobre o anel de foco. */
 .card-hover {
+  position: relative;
+  background-image: var(--card-surface);
+  box-shadow: var(--card-shadow);
+  animation: card-bob 7s ease-in-out infinite;
   transition: var(--card-transition);
 }
 
+.card-hover:nth-child(2) {
+  animation-delay: -1.2s;
+}
+
+.card-hover:nth-child(3) {
+  animation-delay: -2.4s;
+}
+
+.card-hover:nth-child(4) {
+  animation-delay: -3.6s;
+}
+
 .card-hover:hover {
+  animation-play-state: paused;
+  transform: var(--card-lift);
   border-color: var(--card-border-hover);
   box-shadow: var(--card-shadow-hover);
   background-image: var(--card-surface-hover);
+}
+
+@keyframes card-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -3px;
+  }
 }
 
 .card-hover:focus-visible {
@@ -2048,6 +2092,16 @@ h2 {
   .card-hover,
   .daily-bar-fill {
     transition: none;
+  }
+
+  /* Sem flutuacao ociosa e sem elevacao por transform. */
+  .card-hover {
+    animation: none;
+    translate: none;
+  }
+
+  .card-hover:hover {
+    transform: none;
   }
 }
 
