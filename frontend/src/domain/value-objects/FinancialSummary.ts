@@ -4,6 +4,10 @@ export interface FinancialSummaryProps {
   month: string;
   ref_date?: string;
   total_balance: number;
+  year_income?: number;
+  year_expense?: number;
+  year_net?: number;
+  savings_rate?: number;
   income_month: number;
   expense_month: number;
   net_month: number;
@@ -29,6 +33,10 @@ export class FinancialSummary {
   get month(): string { return this.props.month; }
   get ref_date(): string | undefined { return this.props.ref_date; }
   get total_balance(): number { return this.props.total_balance; }
+  get year_income(): number { return this.props.year_income ?? 0; }
+  get year_expense(): number { return this.props.year_expense ?? 0; }
+  get year_net(): number { return this.props.year_net ?? 0; }
+  get savings_rate(): number { return this.props.savings_rate ?? 0; }
   get income_month(): number { return this.props.income_month; }
   get expense_month(): number { return this.props.expense_month; }
   get net_month(): number { return this.props.net_month; }

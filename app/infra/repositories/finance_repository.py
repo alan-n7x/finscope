@@ -141,6 +141,36 @@ class FinanceRepository:
             "date": snapshot_date.isoformat(),
         }
 
+    async def _sum_posted_amount(
+        self,
+        tx_type: TransactionType,
+        start: datetime.date,
+        end_inclusive: datetime.date,
+    ) -> Decimal:
+        """Soma lançamentos POSTED de um tipo no intervalo (sem transferências internas).
+
+        Args:
+            tx_type: Tipo do lançamento (INCOME ou EXPENSE).
+            start: Primeiro dia do intervalo (inclusive).
+            end_inclusive: Último dia do intervalo (inclusive).
+
+        Returns:
+            Total em reais, com zero quando não há lançamentos.
+        """
+        stmt = (
+            select(func.coalesce(func.sum(Transaction.amount), Decimal("0.00")))
+            .select_from(Transaction)
+            .outerjoin(Category, Transaction.category_id == Category.id)
+            .where(
+                Transaction.type == tx_type,
+                Transaction.status == TransactionStatus.POSTED,
+                Transaction.date >= start,
+                Transaction.date <= end_inclusive,
+                _exclude_internal_transfers(),
+            )
+        )
+        return (await self.session.execute(stmt)).scalar_one()
+
     async def get_dashboard_summary(self, month: Optional[str] = None, date: Optional[str] = None) -> dict[str, Any]:
         """Calcula o resumo do dashboard na data de referência.
 
@@ -195,35 +225,25 @@ class FinanceRepository:
         # Receitas/despesas consideram apenas ate a data de referencia dentro do mes
         cutoff_date = min(ref_date, end_date - datetime.timedelta(days=1))
 
-        income_stmt = (
-            select(func.coalesce(func.sum(Transaction.amount), Decimal("0.00")))
-            .select_from(Transaction)
-            .outerjoin(Category, Transaction.category_id == Category.id)
-            .where(
-                Transaction.type == TransactionType.INCOME,
-                Transaction.status == TransactionStatus.POSTED,
-                Transaction.date >= start_date,
-                Transaction.date <= cutoff_date,
-                _exclude_internal_transfers(),
-            )
+        income_month = await self._sum_posted_amount(
+            TransactionType.INCOME, start_date, cutoff_date
         )
-        income_res = await self.session.execute(income_stmt)
-        income_month = income_res.scalar_one()
+        expense_month = await self._sum_posted_amount(
+            TransactionType.EXPENSE, start_date, cutoff_date
+        )
 
-        expense_stmt = (
-            select(func.coalesce(func.sum(Transaction.amount), Decimal("0.00")))
-            .select_from(Transaction)
-            .outerjoin(Category, Transaction.category_id == Category.id)
-            .where(
-                Transaction.type == TransactionType.EXPENSE,
-                Transaction.status == TransactionStatus.POSTED,
-                Transaction.date >= start_date,
-                Transaction.date <= cutoff_date,
-                _exclude_internal_transfers(),
-            )
+        # Agregados do ano até a data de referência: base da taxa de poupança.
+        year_start_date = datetime.date(ref_date.year, 1, 1)
+        year_income = await self._sum_posted_amount(
+            TransactionType.INCOME, year_start_date, ref_date
         )
-        expense_res = await self.session.execute(expense_stmt)
-        expense_month = expense_res.scalar_one()
+        year_expense = await self._sum_posted_amount(
+            TransactionType.EXPENSE, year_start_date, ref_date
+        )
+        year_net = year_income - year_expense
+        savings_rate = (
+            round(float(year_net / year_income * 100), 1) if year_income > 0 else 0.0
+        )
 
         reserve_min = Decimal("310.00")
         projected_final = total_balance + income_month - expense_month
@@ -271,6 +291,10 @@ class FinanceRepository:
             "month": target_month,
             "ref_date": ref_date.isoformat(),
             "total_balance": round(float(total_balance), 2),
+            "year_income": round(float(year_income), 2),
+            "year_expense": round(float(year_expense), 2),
+            "year_net": round(float(year_net), 2),
+            "savings_rate": savings_rate,
             "income_month": round(float(income_month), 2),
             "expense_month": round(float(expense_month), 2),
             "net_month": round(float(income_month - expense_month), 2),
