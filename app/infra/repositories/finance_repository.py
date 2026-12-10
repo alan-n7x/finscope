@@ -28,6 +28,31 @@ from app.services.cash_balance import compute_cash_balance
 # de receita/despesa, do gasto do dia e das pendências do limite diário.
 INTERNAL_TRANSFER_CATEGORY = "Transferência interna"
 FALLBACK_CATEGORY = "Outros"
+# Cobre "recebido" e "recebida" (concordância com "transferência"/"pix").
+RECEIVED_TRANSFER_PATTERN = "%recebid%"
+
+
+def _balance_delta_case():
+    """Variação de saldo por lançamento — regra única para todo o repositório.
+
+    Receita soma, despesa subtrai e transferência soma/subtrai conforme a
+    descrição indicar entrada ("recebido/recebida"). Usada tanto no saldo por
+    conta quanto na série diária, para que gráfico e saldo real nunca divirjam.
+    """
+    incoming = Transaction.description.ilike(RECEIVED_TRANSFER_PATTERN)
+    return case(
+        (Transaction.type == TransactionType.INCOME, Transaction.amount),
+        (Transaction.type == TransactionType.EXPENSE, -Transaction.amount),
+        (
+            and_(Transaction.type == TransactionType.TRANSFER, incoming),
+            Transaction.amount,
+        ),
+        (
+            and_(Transaction.type == TransactionType.TRANSFER, not_(incoming)),
+            -Transaction.amount,
+        ),
+        else_=Decimal("0.00"),
+    )
 
 
 def _resolve_month_range(month: Optional[str]) -> tuple[str, datetime.date, datetime.date]:
@@ -342,15 +367,7 @@ class FinanceRepository:
                 # Usa o saldo real do banco + lancamentos POSTERIORES ao snapshot e ATE ref_date
                 post_snap_stmt = select(
                     func.coalesce(
-                        func.sum(
-                            case(
-                                (Transaction.type == TransactionType.INCOME, Transaction.amount),
-                                (Transaction.type == TransactionType.EXPENSE, -Transaction.amount),
-                                (and_(Transaction.type == TransactionType.TRANSFER, Transaction.description.ilike("%recebido%")), Transaction.amount),
-                                (and_(Transaction.type == TransactionType.TRANSFER, not_(Transaction.description.ilike("%recebido%"))), -Transaction.amount),
-                                else_=Decimal("0.00"),
-                            )
-                        ),
+                        func.sum(_balance_delta_case()),
                         Decimal("0.00"),
                     )
                 ).where(
@@ -366,15 +383,7 @@ class FinanceRepository:
                 # Fallback: initial_balance + lancamentos POSTED ate ref_date
                 bal_stmt = select(
                     func.coalesce(
-                        func.sum(
-                            case(
-                                (Transaction.type == TransactionType.INCOME, Transaction.amount),
-                                (Transaction.type == TransactionType.EXPENSE, -Transaction.amount),
-                                (and_(Transaction.type == TransactionType.TRANSFER, Transaction.description.ilike("%recebido%")), Transaction.amount),
-                                (and_(Transaction.type == TransactionType.TRANSFER, not_(Transaction.description.ilike("%recebido%"))), -Transaction.amount),
-                                else_=Decimal("0.00"),
-                            )
-                        ),
+                        func.sum(_balance_delta_case()),
                         Decimal("0.00"),
                     )
                 ).where(
@@ -731,9 +740,9 @@ class FinanceRepository:
         Mantem os campos historicos (entradas/saidas confirmadas por dia e
         acumulados) e adiciona a serie de saldos: realized usa apenas
         POSTED ate o dia de transicao; projected parte desse ponto e
-        incorpora PENDING pela data do lancamento. Transferencias (tipo
-        TRANSFER e categoria `Transferência interna`) nao entram nos
-        agregados de receita/despesa.
+        incorpora PENDING pela data do lancamento. Transferencias nao entram
+        nos agregados de receita/despesa (nao sao consumo), mas movimentam
+        saldo e por isso entram na serie, conforme a direcao da descricao.
 
         Args:
             month: Mês alvo no formato YYYY-MM.
@@ -790,27 +799,34 @@ class FinanceRepository:
         last_day = (end_date - datetime.timedelta(days=1)).day
 
         async def _net_by_day(status: TransactionStatus) -> dict[int, float]:
-            """Soma o líquido (receitas − despesas) por dia do mês para um status.
+            """Variação líquida do saldo total por dia do mês, para um status.
+
+            Usa a MESMA regra do saldo por conta: receita soma, despesa
+            subtrai e transferência soma/subtrai conforme "recebido" na
+            descrição. Transferência não é consumo (fica fora dos agregados de
+            receita/despesa), mas movimenta saldo — e a série precisa refletir
+            isso, senão o gráfico descola do saldo real antes da transição.
 
             Args:
                 status: POSTED (realizado) ou PENDING (projetado).
 
             Returns:
-                Mapa dia do mês -> líquido em reais (transferências excluídas).
+                Mapa dia do mês -> variação líquida do saldo em reais.
             """
             stmt = (
                 select(
                     Transaction.date,
-                    func.coalesce(func.sum(
-                        case(
-                            (Transaction.type == TransactionType.INCOME, Transaction.amount),
-                            else_=-Transaction.amount,
-                        )
-                    ), Decimal("0.00")),
+                    func.coalesce(func.sum(_balance_delta_case()), Decimal("0.00")),
                 )
                 .where(
                     Transaction.status == status,
-                    Transaction.type.in_([TransactionType.INCOME, TransactionType.EXPENSE]),
+                    Transaction.type.in_(
+                        [
+                            TransactionType.INCOME,
+                            TransactionType.EXPENSE,
+                            TransactionType.TRANSFER,
+                        ]
+                    ),
                     Transaction.date >= start_date,
                     Transaction.date < end_date,
                 )
