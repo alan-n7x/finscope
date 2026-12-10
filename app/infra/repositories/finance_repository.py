@@ -183,82 +183,7 @@ class FinanceRepository:
         target_month = ref_date.strftime("%Y-%m")
 
         # 1. Contas e Saldos Calculados via Ledger
-        acc_stmt = select(Account).where(Account.is_active == True).order_by(Account.name)
-        acc_res = await self.session.execute(acc_stmt)
-        accounts = acc_res.scalars().all()
-
-        accounts_list = []
-        total_balance = Decimal("0.00")
-
-        for acc in accounts:
-            # Preferencia 1: snapshot mais recente (saldo bancario real confirmado)
-            snap_stmt = (
-                select(AccountBalanceSnapshot)
-                .where(
-                    AccountBalanceSnapshot.account_id == acc.id,
-                    AccountBalanceSnapshot.snapshot_date <= ref_date,
-                )
-                .order_by(desc(AccountBalanceSnapshot.snapshot_date))
-                .limit(1)
-            )
-            snap_res = await self.session.execute(snap_stmt)
-            latest_snapshot = snap_res.scalar_one_or_none()
-
-            if latest_snapshot is not None:
-                # Usa o saldo real do banco + lancamentos POSTERIORES ao snapshot e ATE ref_date
-                post_snap_stmt = select(
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                (Transaction.type == TransactionType.INCOME, Transaction.amount),
-                                (Transaction.type == TransactionType.EXPENSE, -Transaction.amount),
-                                (and_(Transaction.type == TransactionType.TRANSFER, Transaction.description.ilike("%recebido%")), Transaction.amount),
-                                (and_(Transaction.type == TransactionType.TRANSFER, not_(Transaction.description.ilike("%recebido%"))), -Transaction.amount),
-                                else_=Decimal("0.00"),
-                            )
-                        ),
-                        Decimal("0.00"),
-                    )
-                ).where(
-                    Transaction.account_id == acc.id,
-                    Transaction.status == TransactionStatus.POSTED,
-                    Transaction.date > latest_snapshot.snapshot_date,
-                    Transaction.date <= ref_date,
-                )
-                post_snap_res = await self.session.execute(post_snap_stmt)
-                acc_balance = latest_snapshot.balance + post_snap_res.scalar_one()
-                balance_source = "snapshot"
-            else:
-                # Fallback: initial_balance + lancamentos POSTED ate ref_date
-                bal_stmt = select(
-                    func.coalesce(
-                        func.sum(
-                            case(
-                                (Transaction.type == TransactionType.INCOME, Transaction.amount),
-                                (Transaction.type == TransactionType.EXPENSE, -Transaction.amount),
-                                (and_(Transaction.type == TransactionType.TRANSFER, Transaction.description.ilike("%recebido%")), Transaction.amount),
-                                (and_(Transaction.type == TransactionType.TRANSFER, not_(Transaction.description.ilike("%recebido%"))), -Transaction.amount),
-                                else_=Decimal("0.00"),
-                            )
-                        ),
-                        Decimal("0.00"),
-                    )
-                ).where(
-                    Transaction.account_id == acc.id,
-                    Transaction.status == TransactionStatus.POSTED,
-                    Transaction.date <= ref_date,
-                )
-                bal_res = await self.session.execute(bal_stmt)
-                acc_balance = bal_res.scalar_one() + acc.initial_balance
-                balance_source = "ledger"
-
-            accounts_list.append({
-                "name": acc.name,
-                "type": acc.type.value if hasattr(acc.type, "value") else str(acc.type),
-                "balance": float(acc_balance),
-                "balance_source": balance_source,
-            })
-            total_balance += acc_balance
+        accounts_list, total_balance = await self._accounts_balance_at(ref_date)
 
         # 2. Receitas e Despesas do mes da data de referencia
         year_str, month_str = target_month.split("-")
@@ -355,6 +280,179 @@ class FinanceRepository:
             "accounts": accounts_list,
             **daily_limit,
         }
+
+    async def _accounts_balance_at(
+        self, ref_date: datetime.date
+    ) -> tuple[list[dict[str, Any]], Decimal]:
+        """Saldos por conta e total na data de referência (snapshot + ledger).
+
+        Prefere o snapshot bancário mais recente (<= ref_date) e soma o ledger
+        posterior; sem snapshot, parte do saldo inicial + ledger até a data.
+        Extraído do dashboard para que o gráfico anual use a mesma fórmula.
+
+        Returns:
+            Tupla com a lista de contas (dicts) e o saldo total consolidado.
+        """
+        acc_stmt = select(Account).where(Account.is_active == True).order_by(Account.name)
+        acc_res = await self.session.execute(acc_stmt)
+        accounts = acc_res.scalars().all()
+
+        accounts_list = []
+        total_balance = Decimal("0.00")
+
+        for acc in accounts:
+            # Preferencia 1: snapshot mais recente (saldo bancario real confirmado)
+            snap_stmt = (
+                select(AccountBalanceSnapshot)
+                .where(
+                    AccountBalanceSnapshot.account_id == acc.id,
+                    AccountBalanceSnapshot.snapshot_date <= ref_date,
+                )
+                .order_by(desc(AccountBalanceSnapshot.snapshot_date))
+                .limit(1)
+            )
+            snap_res = await self.session.execute(snap_stmt)
+            latest_snapshot = snap_res.scalar_one_or_none()
+
+            if latest_snapshot is not None:
+                # Usa o saldo real do banco + lancamentos POSTERIORES ao snapshot e ATE ref_date
+                post_snap_stmt = select(
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (Transaction.type == TransactionType.INCOME, Transaction.amount),
+                                (Transaction.type == TransactionType.EXPENSE, -Transaction.amount),
+                                (and_(Transaction.type == TransactionType.TRANSFER, Transaction.description.ilike("%recebido%")), Transaction.amount),
+                                (and_(Transaction.type == TransactionType.TRANSFER, not_(Transaction.description.ilike("%recebido%"))), -Transaction.amount),
+                                else_=Decimal("0.00"),
+                            )
+                        ),
+                        Decimal("0.00"),
+                    )
+                ).where(
+                    Transaction.account_id == acc.id,
+                    Transaction.status == TransactionStatus.POSTED,
+                    Transaction.date > latest_snapshot.snapshot_date,
+                    Transaction.date <= ref_date,
+                )
+                post_snap_res = await self.session.execute(post_snap_stmt)
+                acc_balance = latest_snapshot.balance + post_snap_res.scalar_one()
+                balance_source = "snapshot"
+            else:
+                # Fallback: initial_balance + lancamentos POSTED ate ref_date
+                bal_stmt = select(
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (Transaction.type == TransactionType.INCOME, Transaction.amount),
+                                (Transaction.type == TransactionType.EXPENSE, -Transaction.amount),
+                                (and_(Transaction.type == TransactionType.TRANSFER, Transaction.description.ilike("%recebido%")), Transaction.amount),
+                                (and_(Transaction.type == TransactionType.TRANSFER, not_(Transaction.description.ilike("%recebido%"))), -Transaction.amount),
+                                else_=Decimal("0.00"),
+                            )
+                        ),
+                        Decimal("0.00"),
+                    )
+                ).where(
+                    Transaction.account_id == acc.id,
+                    Transaction.status == TransactionStatus.POSTED,
+                    Transaction.date <= ref_date,
+                )
+                bal_res = await self.session.execute(bal_stmt)
+                acc_balance = bal_res.scalar_one() + acc.initial_balance
+                balance_source = "ledger"
+
+            accounts_list.append({
+                "name": acc.name,
+                "type": acc.type.value if hasattr(acc.type, "value") else str(acc.type),
+                "balance": float(acc_balance),
+                "balance_source": balance_source,
+            })
+            total_balance += acc_balance
+
+        return accounts_list, total_balance
+
+    async def get_yearly_balance(
+        self, year: Optional[str] = None, today: Optional[datetime.date] = None
+    ) -> dict[str, Any]:
+        """Saldo total ao fechamento de cada mês do ano (realizado + projetado).
+
+        Meses já fechados e o mês corrente usam o saldo realizado (snapshot +
+        ledger). Meses futuros são projetados a partir do último saldo
+        realizado, somando o líquido dos lançamentos PENDING do próprio mês —
+        a mesma semântica da projeção do fluxo de caixa. Sempre devolve os 12
+        meses, mesmo com ano vazio (a linha fica reta no saldo inicial).
+
+        Args:
+            year: Ano no formato ``YYYY``; quando omitido, usa o corrente.
+            today: Data que define "hoje" (injetável em testes).
+
+        Raises:
+            ValueError: Quando o ano não está no formato esperado.
+
+        Returns:
+            Dicionário com ``year`` e 12 itens (mês, saldo, flag de projeção).
+        """
+        ref_today = today or datetime.date.today()
+        if year is None:
+            target_year = ref_today.year
+        else:
+            try:
+                target_year = int(str(year))
+                if not 1900 <= target_year <= 9999:
+                    raise ValueError
+            except (ValueError, TypeError) as exc:
+                raise ValueError("Use o ano no formato YYYY (ex.: 2026).") from exc
+
+        items = []
+        # Encadeia a projeção: cada mês futuro parte do fechamento do anterior.
+        running_balance: Optional[float] = None
+
+        for month in range(1, 13):
+            month_key = f"{target_year:04d}-{month:02d}"
+            month_first = datetime.date(target_year, month, 1)
+
+            if month_first > ref_today.replace(day=1):
+                # Mês futuro: projeta a partir do fechamento do mês anterior.
+                if running_balance is None:
+                    _, total = await self._accounts_balance_at(ref_today)
+                    running_balance = float(total)
+                flow = await self._month_cash_flow(
+                    month_key, ref_today, anchor_override=running_balance
+                )
+                points = [
+                    {"day": day["day"], "balance": round(day["projected_balance"], 2)}
+                    for day in flow["days"]
+                ]
+                is_projected = True
+            elif (target_year, month) == (ref_today.year, ref_today.month):
+                # Mês corrente: realizado até hoje.
+                flow = await self._month_cash_flow(month_key, ref_today)
+                points = [
+                    {"day": day["day"], "balance": round(day["realized_balance"], 2)}
+                    for day in flow["days"]
+                    if day["day"] <= ref_today.day
+                ]
+                is_projected = False
+            else:
+                # Mês fechado: realizado no mês inteiro.
+                flow = await self._month_cash_flow(month_key, ref_today)
+                points = [
+                    {"day": day["day"], "balance": round(day["realized_balance"], 2)}
+                    for day in flow["days"]
+                ]
+                is_projected = False
+
+            balance = points[-1]["balance"] if points else 0.0
+            running_balance = balance
+            items.append({
+                "month": month_key,
+                "balance": balance,
+                "is_projected": is_projected,
+                "points": points,
+            })
+
+        return {"year": str(target_year), "items": items}
 
     async def get_analytics_summary(self, month: Optional[str] = None) -> dict[str, Any]:
         """Agrega as despesas confirmadas do mês por categoria.
@@ -637,6 +735,28 @@ class FinanceRepository:
         else:
             target_month = today.strftime("%Y-%m")
 
+        return await self._month_cash_flow(target_month, today)
+
+    async def _month_cash_flow(
+        self,
+        target_month: str,
+        today: datetime.date,
+        anchor_override: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Fluxo de caixa de um mês com "hoje" injetável.
+
+        Extraído de `get_cash_flow` para que a série anual reutilize exatamente
+        a mesma conta (e receba uma data de referência controlada nos testes).
+
+        Args:
+            target_month: Mês normalizado no formato YYYY-MM.
+            today: Data que define realizado x projetado.
+            anchor_override: Saldo âncora já calculado (encadeia a projeção de
+                meses futuros a partir do fechamento do mês anterior).
+
+        Returns:
+            Mesmo dicionário devolvido por `get_cash_flow`.
+        """
         year, mon = int(target_month.split("-")[0]), int(target_month.split("-")[1])
         start_date = datetime.date(year, mon, 1)
         if mon == 12:
@@ -703,19 +823,29 @@ class FinanceRepository:
         # Ancora: saldo total na data de transicao (reutiliza o calculo
         # oficial do dashboard via snapshots + ledger, sem duplicar logica).
         # Mes futuro nao tem dia confirmado: ancora no saldo de hoje e toda
-        # a serie vira projecao.
-        summary = await self.get_dashboard_summary(month=month, date=date)
-        anchor_total = float(summary["total_balance"])
-        posted_net = await _net_by_day(TransactionStatus.POSTED)
-        pending_net = await _net_by_day(TransactionStatus.PENDING)
+        # a serie vira projecao. A data e passada explicitamente para que o
+        # helper aceite um "hoje" injetado (testes de anos futuros).
         transition_date: str | None
         if target_month > today.strftime("%Y-%m"):
             transition_day = 0
             transition_date = None
-            start_balance = round(anchor_total, 2)
+            anchor_date = today
         else:
             transition_day = min(today.day, last_day) if target_month == today.strftime("%Y-%m") else last_day
-            transition_date = datetime.date(year, mon, transition_day).isoformat()
+            anchor_date = datetime.date(year, mon, transition_day)
+            transition_date = anchor_date.isoformat()
+
+        if anchor_override is not None:
+            anchor_total = float(anchor_override)
+        else:
+            summary = await self.get_dashboard_summary(date=anchor_date.isoformat())
+            anchor_total = float(summary["total_balance"])
+        posted_net = await _net_by_day(TransactionStatus.POSTED)
+        pending_net = await _net_by_day(TransactionStatus.PENDING)
+
+        if transition_day == 0:
+            start_balance = round(anchor_total, 2)
+        else:
             posted_to_transition = round(sum(
                 net for day, net in posted_net.items() if day <= transition_day
             ), 2)

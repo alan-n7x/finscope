@@ -1,3 +1,5 @@
+import type { YearlyBalanceSeries } from '../value-objects/YearlyBalance';
+
 export interface AnalyticsCategoryDTO {
   name: string;
   value: number;
@@ -12,4 +14,5 @@ export interface AnalyticsSummaryDTO {
 
 export interface IAnalyticsRepository {
   getSummary(month?: string): Promise<AnalyticsSummaryDTO>;
+  getYearlyBalance(year?: string): Promise<YearlyBalanceSeries>;
 }

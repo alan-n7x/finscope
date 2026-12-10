@@ -39,6 +39,23 @@ class AnalyticsSummaryResponse(BaseModel):
     categories: list[AnalyticsCategoryItem]
 
 
+class YearlyBalancePoint(BaseModel):
+    day: int
+    balance: float
+
+
+class YearlyBalanceItem(BaseModel):
+    month: str
+    balance: float
+    is_projected: bool
+    points: list[YearlyBalancePoint]
+
+
+class YearlyBalanceResponse(BaseModel):
+    year: str
+    items: list[YearlyBalanceItem]
+
+
 class TransactionItem(BaseModel):
     id: str
     date: str
