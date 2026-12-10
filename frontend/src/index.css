@@ -601,10 +601,6 @@ h1 {
   border: 1px solid var(--border-color);
 }
 
-.annual-month-card--projected {
-  border-style: dashed;
-}
-
 .annual-month-label {
   font-size: 0.7rem;
   font-weight: 600;
@@ -642,15 +638,6 @@ h1 {
   margin: 0;
   font-size: 0.72rem;
   color: var(--text-muted);
-}
-
-.annual-legend-dash {
-  display: inline-block;
-  width: 18px;
-  height: 0;
-  margin-right: 6px;
-  vertical-align: middle;
-  border-top: 2px dashed var(--color-warning);
 }
 
 .tooltip-title {

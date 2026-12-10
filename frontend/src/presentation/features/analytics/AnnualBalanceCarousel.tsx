@@ -51,7 +51,10 @@ const Sparkline: React.FC<{ points: YearlyBalanceDayPoint[]; id: string }> = ({ 
   const line = points
     .map((point, index) => `${index === 0 ? 'M' : 'L'}${x(index).toFixed(2)},${yDisplay(point.balance).toFixed(2)}`)
     .join(' ');
-  const area = `${line} L${W},${H} L0,${H} Z`;
+  // Um único ponto não tem linha nem área: só o marcador (senão a área vira
+  // um triângulo ligando o ponto aos dois cantos da base).
+  const hasLine = points.length > 1;
+  const area = hasLine ? `${line} L${W},${H} L0,${H} Z` : '';
 
   const last = points[points.length - 1];
   const lastNegative = last.balance < 0;
@@ -85,15 +88,17 @@ const Sparkline: React.FC<{ points: YearlyBalanceDayPoint[]; id: string }> = ({ 
         </linearGradient>
       </defs>
 
-      <path d={area} fill={`url(#sparkFill-${id})`} />
-      <path
-        d={line}
-        fill="none"
-        stroke={`url(#sparkStroke-${id})`}
-        strokeWidth={2}
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
+      {hasLine && <path d={area} fill={`url(#sparkFill-${id})`} />}
+      {hasLine && (
+        <path
+          d={line}
+          fill="none"
+          stroke={`url(#sparkStroke-${id})`}
+          strokeWidth={2}
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
       <circle
         cx={x(points.length - 1)}
         cy={yDisplay(last.balance)}
@@ -108,8 +113,9 @@ const Sparkline: React.FC<{ points: YearlyBalanceDayPoint[]; id: string }> = ({ 
 
 export const AnnualBalanceCarousel: React.FC<AnnualBalanceCarouselProps> = ({ year }) => {
   const { data, isLoading, isError } = useYearlyBalance(year);
-  const items = data?.items ?? [];
-  const hasProjection = items.some((item) => item.is_projected);
+  // Só meses já realizados: projeção neste card misturaria passado e futuro.
+  // (Projeções ganham um gráfico próprio numa entrega futura.)
+  const items = (data?.items ?? []).filter((item) => !item.is_projected);
   const hasNegative = items.some((item) =>
     item.points.some((point) => point.balance < 0)
   );
@@ -140,9 +146,7 @@ export const AnnualBalanceCarousel: React.FC<AnnualBalanceCarouselProps> = ({ ye
     <div className="chart-card glass-panel card-hover">
       <div className="chart-header">
         <h3>Saldo mês a mês</h3>
-        <span className="chart-subtitle">
-          Fechamento de cada mês{hasProjection ? ' · tracejado = projetado' : ''}
-        </span>
+        <span className="chart-subtitle">Fechamento de cada mês de {year}</span>
       </div>
 
       <ul className="annual-carousel" aria-label={`Saldo de fechamento por mês em ${year}`}>
@@ -156,8 +160,8 @@ export const AnnualBalanceCarousel: React.FC<AnnualBalanceCarouselProps> = ({ ye
           return (
             <li
               key={item.month}
-              className={`annual-month-card${item.is_projected ? ' annual-month-card--projected' : ''}`}
-              aria-label={`${fullName}: ${formatFull(item.balance)}${item.is_projected ? ', projetado' : ''}`}
+              className="annual-month-card"
+              aria-label={`${fullName}: ${formatFull(item.balance)}`}
             >
               <span className="annual-month-label">{label}</span>
               <Sparkline points={item.points} id={item.month.replace('-', '')} />
@@ -175,12 +179,6 @@ export const AnnualBalanceCarousel: React.FC<AnnualBalanceCarouselProps> = ({ ye
       {hasNegative && (
         <p className="annual-note">
           Meses em vermelho fecharam com saldo negativo.
-        </p>
-      )}
-      {hasProjection && (
-        <p className="annual-note annual-note--projected">
-          <span className="annual-legend-dash" aria-hidden="true" /> Meses tracejados são projeção com base nos
-          lançamentos pendentes.
         </p>
       )}
     </div>
