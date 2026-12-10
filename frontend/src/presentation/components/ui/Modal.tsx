@@ -13,15 +13,20 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children }
 
   return (
     <div className="modal-overlay">
-      <div className="modal-card glass-panel">
+      <section
+        className="modal-card glass-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+      >
         <div className="modal-header">
-          <h3>{title}</h3>
-          <button onClick={onClose} className="btn-close">
+          <h3 id="modal-title">{title}</h3>
+          <button type="button" onClick={onClose} className="btn-close" aria-label="Fechar">
             <X size={20} />
           </button>
         </div>
         {children}
-      </div>
+      </section>
     </div>
   );
 };

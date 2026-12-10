@@ -590,6 +590,7 @@ class FinanceRepository:
                 priority_str = "Baixa"
 
             results.append({
+                "id": str(d.id),
                 "creditor": d.creditor,
                 "type": d.debt_type,
                 "balance": float(d.current_balance),

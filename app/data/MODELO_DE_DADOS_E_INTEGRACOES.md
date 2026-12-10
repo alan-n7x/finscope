@@ -173,7 +173,12 @@ GET /cash-flow
 GET /debts
 GET /financial-health
 GET /exports/excel
+
+DELETE /debts/{id}
 ```
+
+Excluir uma dívida remove o cadastro, mas preserva lançamentos históricos; os
+lançamentos que a referenciavam ficam sem vínculo com a dívida.
 
 ### Parâmetros de consulta da previsão
 

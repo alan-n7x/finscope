@@ -41,6 +41,10 @@ export class ApiDashboardRepository implements IDashboardRepository {
     return (data || []).map((d: any) => new Debt(d));
   }
 
+  async deleteDebt(id: string): Promise<void> {
+    await HttpClient.delete<{ id: string; deleted: boolean }>(`/api/debts/${id}`);
+  }
+
   async updateAccountBalance(account: string, balance: number, date?: string): Promise<BalanceUpdateResult> {
     return HttpClient.post<BalanceUpdateResult>(
       `/api/accounts/${encodeURIComponent(account)}/balance`,

@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Any
 import datetime
 from decimal import Decimal, InvalidOperation
+from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Query, File, UploadFile, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,18 +14,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.session import engine, get_db_session
 from app.infra.repositories.finance_repository import FinanceRepository
+from app.services.debt_service import DebtNotFoundError, DebtService
 from app.services.excel_export_service import ExcelExportService
 from app.services.transaction_service import (
     TransactionConflictError,
     TransactionNotFoundError,
     TransactionService,
 )
+from app.services.debt_service import DebtNotFoundError, DebtService
 from app.schemas import (
     AnalyticsSummaryResponse,
     BalanceUpdateRequest,
     BalanceUpdateResponse,
     CashFlowResponse,
     DashboardSummaryResponse,
+    DebtDeleteResponse,
     DebtItem,
     FilterOptionsResponse,
     TransactionCreate,
@@ -349,6 +353,27 @@ async def list_debts(
     repo = FinanceRepository(session)
     debts = await repo.list_debts()
     return [DebtItem(**d) for d in debts]
+
+
+@app.delete("/api/debts/{debt_id}", response_model=DebtDeleteResponse)
+async def delete_debt(
+    debt_id: UUID,
+    session: AsyncSession = Depends(get_db_session),
+) -> DebtDeleteResponse:
+    """Exclui uma dívida, preservando lançamentos vinculados no histórico."""
+    try:
+        await DebtService(session).delete(debt_id)
+        await session.commit()
+        return DebtDeleteResponse(id=str(debt_id))
+    except DebtNotFoundError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail="Dívida não encontrada.") from exc
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Não foi possível excluir a dívida.",
+        ) from exc
 
 
 @app.get("/api/dashboard/cash-flow", response_model=CashFlowResponse)

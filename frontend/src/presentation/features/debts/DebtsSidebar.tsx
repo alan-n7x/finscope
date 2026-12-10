@@ -1,13 +1,16 @@
 import React from 'react';
-import { Debt } from '../../../domain/entities/Debt';
+import { Trash2 } from 'lucide-react';
+import type { Debt } from '../../../domain/entities/Debt';
 import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
 
 interface DebtsSidebarProps {
   debts: Debt[];
   fullPage?: boolean;
+  onDeleteDebt?: (debt: Debt) => void;
 }
 
-export const DebtsSidebar: React.FC<DebtsSidebarProps> = ({ debts, fullPage }) => {
+export const DebtsSidebar: React.FC<DebtsSidebarProps> = ({ debts, fullPage, onDeleteDebt }) => {
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat('pt-BR', {
       style: 'currency',
@@ -31,13 +34,27 @@ export const DebtsSidebar: React.FC<DebtsSidebarProps> = ({ debts, fullPage }) =
         {debts.length === 0 ? (
           <p className="subtitle">Nenhuma dívida em aberto.</p>
         ) : (
-          debts.map((d, idx) => (
-            <div key={idx} className="debt-card">
+          debts.map((d) => (
+            <div key={d.id} className="debt-card">
               <div className="debt-header">
                 <span className="debt-title">{d.creditor}</span>
-                <Badge variant={d.status === 'Ativa' ? 'expense' : 'pending'}>
-                  {d.status}
-                </Badge>
+                <div className="debt-actions">
+                  <Badge variant={d.status === 'Ativa' ? 'expense' : 'pending'}>
+                    {d.status}
+                  </Badge>
+                  {onDeleteDebt && (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      className="debt-delete-button"
+                      aria-label={`Excluir dívida de ${d.creditor}`}
+                      onClick={() => onDeleteDebt(d)}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      Excluir
+                    </Button>
+                  )}
+                </div>
               </div>
               <div className="debt-balance">{formatCurrency(d.balance)}</div>
               <div className="debt-meta">

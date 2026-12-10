@@ -31,4 +31,8 @@ export class HttpClient {
       body: JSON.stringify(body),
     });
   }
+
+  static async delete<T>(url: string): Promise<T> {
+    return HttpClient.request<T>(url, { method: 'DELETE' });
+  }
 }
