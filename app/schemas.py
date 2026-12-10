@@ -12,6 +12,10 @@ class DashboardSummaryResponse(BaseModel):
     month: str
     ref_date: str | None = None
     total_balance: float
+    year_income: float = 0
+    year_expense: float = 0
+    year_net: float = 0
+    savings_rate: float = 0
     income_month: float
     expense_month: float
     net_month: float

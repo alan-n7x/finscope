@@ -1,7 +1,7 @@
 import React from 'react';
 import { FinancialSummary } from '../../../domain/value-objects/FinancialSummary';
 import { Card } from '../../components/ui/Card';
-import { TrendingUp, TrendingDown, Wallet } from 'lucide-react';
+import { TrendingUp, TrendingDown, Wallet, PiggyBank } from 'lucide-react';
 
 interface KpiCardsGridProps {
   summary?: FinancialSummary;
@@ -18,6 +18,25 @@ export const KpiCardsGrid: React.FC<KpiCardsGridProps> = ({ summary, selectedPer
   };
 
   const monthName = summary?.month || 'Mês Selecionado';
+  // A taxa é sempre do ano da data de referência (mesmo critério do backend).
+  const yearLabel = (summary?.ref_date ?? '').slice(0, 4) || String(new Date().getFullYear());
+  const savingsRate = summary?.savings_rate ?? 0;
+  const yearNet = summary?.year_net ?? 0;
+  const yearIncome = summary?.year_income ?? 0;
+  const savingsPositive = savingsRate >= 0;
+
+  const formatPercent = (val: number) =>
+    new Intl.NumberFormat('pt-BR', {
+      style: 'percent',
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(val / 100);
+
+  // Rodapé em dinheiro: "%" sozinho não dá sensação de valor. A frase evita
+  // julgamento ("você gastou demais") e mostra só o fato + a comparação.
+  const savingsFooter = savingsPositive
+    ? `Sobraram ${formatCurrency(yearNet)} de ${formatCurrency(yearIncome)} em ${yearLabel}`
+    : `Saíram ${formatCurrency(Math.abs(yearNet))} a mais do que entraram em ${yearLabel}`;
 
   const balanceFooter = selectedPeriod
     ? (() => {
@@ -33,7 +52,7 @@ export const KpiCardsGrid: React.FC<KpiCardsGridProps> = ({ summary, selectedPer
   if (loading && !summary) {
     return (
       <section className="kpi-grid" aria-busy="true" aria-label="Carregando resumo">
-        {[0, 1, 2].map((idx) => (
+        {[0, 1, 2, 3].map((idx) => (
           <Card key={idx} className="kpi-card">
             <div className="skeleton skeleton-text" />
             <div className="skeleton skeleton-value" />
@@ -77,6 +96,19 @@ export const KpiCardsGrid: React.FC<KpiCardsGridProps> = ({ summary, selectedPer
         </div>
         <div className="kpi-value negative">-{formatCurrency(summary?.expense_month)}</div>
         <div className="kpi-footer">Saídas confirmadas em {monthName}</div>
+      </Card>
+
+      <Card className="kpi-card card-hover">
+        <div className="kpi-header">
+          <span>Taxa de Poupança</span>
+          <div className="kpi-icon balance-icon">
+            <PiggyBank size={20} className="text-blue-400" />
+          </div>
+        </div>
+        <div className={`kpi-value ${savingsPositive ? 'positive' : 'negative'}`}>
+          {formatPercent(savingsRate)}
+        </div>
+        <div className="kpi-footer">{savingsFooter}</div>
       </Card>
 
     </section>
