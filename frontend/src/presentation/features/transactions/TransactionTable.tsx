@@ -1,8 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Transaction } from '../../../domain/entities/Transaction';
 import { Badge } from '../../components/ui/Badge';
 import { Search, Pencil } from 'lucide-react';
 import { currentPeriod } from '../../shared/period';
+import { ColumnsMenu } from './ColumnsMenu';
+import { useColumnLayout } from './useColumnLayout';
+import { COLUMN_DEFS, isRequired, type ColumnKey } from './columnLayout';
 import type { FilterOptions } from '../../../domain/repositories/ITransactionRepository';
 
 interface TransactionTableProps {
@@ -57,6 +60,9 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
     const normalized = label.replace('.', '').replace(' de ', '/');
     return normalized.charAt(0).toUpperCase() + normalized.slice(1);
   };
+
+  const { layout, visible, toggle, move, moveBefore, reset } = useColumnLayout();
+  const [draggingColumn, setDraggingColumn] = useState<ColumnKey | null>(null);
 
   // O mês atual nem sempre tem lançamentos (logo, não vem em filterOptions),
   // mas precisa aparecer como opção para o extrato abrir no mês corrente.
@@ -115,6 +121,8 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
               <option value="sim">Pagos</option>
               <option value="não">Pendentes</option>
             </select>
+
+            <ColumnsMenu layout={layout} onToggle={toggle} onMove={move} onReset={reset} />
           </div>
         </div>
       </div>
@@ -123,45 +131,105 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
         <table className="data-table">
           <thead>
             <tr>
-              <th>Data</th>
-              <th>Tipo</th>
-              <th>Descrição</th>
-              <th>Categoria</th>
-              <th>Conta</th>
-              <th>Forma</th>
-              <th>Valor</th>
-              <th>Status</th>
-              <th>Ações</th>
+              {visible.map((key) => {
+                const column = COLUMN_DEFS.find((item) => item.key === key);
+                const required = isRequired(key);
+                return (
+                  <th
+                    key={key}
+                    scope="col"
+                    draggable={!required}
+                    title={required ? undefined : 'Arraste para reordenar'}
+                    onDragStart={() => setDraggingColumn(key)}
+                    onDragEnter={() => {
+                      if (draggingColumn && draggingColumn !== key) {
+                        moveBefore(draggingColumn, key);
+                      }
+                    }}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDragEnd={() => setDraggingColumn(null)}
+                    className={`column-header${draggingColumn === key ? ' column-header--dragging' : ''}`}
+                  >
+                    {column?.label ?? key}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={9} className="loading-cell">
+                <td colSpan={visible.length} className="loading-cell">
                   Carregando lançamentos...
                 </td>
               </tr>
             ) : transactions.length === 0 ? (
               <tr>
-                <td colSpan={9} className="loading-cell">
+                <td colSpan={visible.length} className="loading-cell">
                   Nenhum lançamento encontrado.
                 </td>
               </tr>
             ) : (
               transactions.map((tx) => {
-                let variant: 'income' | 'expense' | 'transfer' = 'expense';
-                let amountClass = 'amount-expense';
-                let prefix = '-';
+                const isIncome = tx.isIncome();
+                const isTransfer = tx.type === 'Transferência';
+                const amountClass = isIncome
+                  ? 'amount-income'
+                  : isTransfer
+                    ? 'amount-transfer'
+                    : 'amount-expense';
+                const prefix = isIncome ? '+' : isTransfer ? '' : '-';
 
-                if (tx.isIncome()) {
-                  variant = 'income';
-                  amountClass = 'amount-income';
-                  prefix = '+';
-                } else if (tx.type === 'Transferência') {
-                  variant = 'transfer';
-                  amountClass = 'amount-transfer';
-                  prefix = '';
-                }
+                const renderCell = (key: ColumnKey): React.ReactNode => {
+                  switch (key) {
+                    case 'date':
+                      return formatDate(tx.date);
+                    case 'type':
+                      return (
+                        <Badge variant={isIncome ? 'income' : isTransfer ? 'transfer' : 'expense'}>
+                          {tx.type}
+                        </Badge>
+                      );
+                    case 'description':
+                      return <strong>{tx.description}</strong>;
+                    case 'category':
+                      return tx.category;
+                    case 'account':
+                      return tx.account;
+                    case 'payment':
+                      return tx.payment_method;
+                    case 'amount':
+                      return (
+                        <span className={amountClass}>
+                          {prefix}
+                          {formatCurrency(tx.amount)}
+                        </span>
+                      );
+                    case 'status':
+                      return (
+                        <Badge variant={tx.isPaid() ? 'paid' : 'pending'}>
+                          {tx.isPaid() ? 'Pago' : 'Pendente'}
+                        </Badge>
+                      );
+                    case 'actions':
+                      return onEdit ? (
+                        <button
+                          type="button"
+                          className="row-action"
+                          title="Editar lançamento"
+                          aria-label={`Editar ${tx.description}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onEdit(tx);
+                          }}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                      ) : null;
+                    default:
+                      return null;
+                  }
+                };
 
                 return (
                   <tr
@@ -169,41 +237,9 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                     className={onEdit ? 'transaction-row' : undefined}
                     onClick={onEdit ? () => onEdit(tx) : undefined}
                   >
-                    <td>{formatDate(tx.date)}</td>
-                    <td>
-                      <Badge variant={variant}>{tx.type}</Badge>
-                    </td>
-                    <td>
-                      <strong>{tx.description}</strong>
-                    </td>
-                    <td>{tx.category}</td>
-                    <td>{tx.account}</td>
-                    <td>{tx.payment_method}</td>
-                    <td className={amountClass}>
-                      {prefix}
-                      {formatCurrency(tx.amount)}
-                    </td>
-                    <td>
-                      <Badge variant={tx.isPaid() ? 'paid' : 'pending'}>
-                        {tx.isPaid() ? 'Pago' : 'Pendente'}
-                      </Badge>
-                    </td>
-                    <td>
-                      {onEdit && (
-                        <button
-                          type="button"
-                          className="row-action"
-                          title="Editar lançamento"
-                          aria-label={`Editar ${tx.description}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEdit(tx);
-                          }}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                      )}
-                    </td>
+                    {visible.map((key) => (
+                      <td key={key}>{renderCell(key)}</td>
+                    ))}
                   </tr>
                 );
               })
