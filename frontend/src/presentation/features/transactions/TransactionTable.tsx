@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Transaction } from '../../../domain/entities/Transaction';
 import { Badge } from '../../components/ui/Badge';
-import { Search, Pencil, ArrowUp, ArrowDown, ArrowUpDown, Filter, X } from 'lucide-react';
+import { Search, Pencil, ArrowUp, ArrowDown, ArrowUpDown, Filter, X, Download } from 'lucide-react';
 import { currentPeriod } from '../../shared/period';
+import { ApiReportRepository } from '../../../infrastructure/repositories/ApiReportRepository';
 import { ColumnsMenu } from './ColumnsMenu';
 import { useColumnLayout } from './useColumnLayout';
 import { COLUMN_DEFS, isRequired, type ColumnKey } from './columnLayout';
@@ -131,6 +132,45 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
       return true;
     });
   }, [transactions, columnFilters, amountMin, amountMax]);
+
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const reportRepository = useMemo(() => new ApiReportRepository(), []);
+
+  const exportActiveView = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      // Exporta o que está em tela: colunas visíveis (sem "Ações") + filtros.
+      const blob = await reportRepository.downloadStatement({
+        month: selectedMonth || undefined,
+        category: selectedCategory || columnFilters.category || undefined,
+        status: selectedStatus || undefined,
+        search: searchQuery || undefined,
+        description: columnFilters.description || undefined,
+        categoryColumn: undefined,
+        account: columnFilters.account || undefined,
+        payment: columnFilters.payment || undefined,
+        type: columnFilters.type || undefined,
+        amountMin: amountMin || undefined,
+        amountMax: amountMax || undefined,
+        columns: visible.filter((key) => key !== 'actions'),
+      });
+
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `finscope_extrato_${selectedMonth || 'todos'}.xlsx`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Falha ao exportar');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const toggleSort = (key: SortKey) => {
     setSort((previous) => {
@@ -374,9 +414,26 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
             )}
 
             <ColumnsMenu layout={layout} onToggle={toggle} onMove={move} onReset={reset} />
+
+            <button
+              type="button"
+              className="export-btn"
+              onClick={exportActiveView}
+              disabled={exporting}
+              title="Exportar o extrato como está na tela (.xlsx)"
+            >
+              <Download size={16} aria-hidden="true" />
+              <span>{exporting ? 'Exportando…' : 'Exportar'}</span>
+            </button>
           </div>
         </div>
       </div>
+
+      {exportError && (
+        <p className="export-error" role="alert">
+          Não foi possível exportar: {exportError}
+        </p>
+      )}
 
       <div
         className="table-container"

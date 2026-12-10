@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import unicodedata
 from decimal import Decimal
 from typing import Any, List, Optional
 import uuid
@@ -83,6 +84,30 @@ def _resolve_month_range(month: Optional[str]) -> tuple[str, datetime.date, date
     else:
         end = datetime.date(start.year, start.month + 1, 1)
     return start.strftime("%Y-%m"), start, end
+
+
+
+# Busca textual sem acento: o frontend normaliza (NFD) os filtros de coluna,
+# então o backend precisa da mesma semântica — senão "farmac" não acha
+# "Farmácia" e o export diverge da tabela.
+_ACCENT_CHARS = (
+    "áàâãäéèêëíìîïóòôõöúùûüçÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ"
+)
+_PLAIN_CHARS = "aaaaaeeeeiiiiooooouuuucAAAAAEEEEIIIIOOOOOUUUUC"
+
+
+def _unaccented(column):
+    """Expressão SQL que remove acentos de uma coluna (via translate)."""
+    return func.translate(column, _ACCENT_CHARS, _PLAIN_CHARS)
+
+
+def _like_pattern(value: str) -> str:
+    """Padrão ILIKE sem acento, espelhando a normalização feita no frontend."""
+    normalized = unicodedata.normalize("NFD", value)
+    normalized = "".join(
+        char for char in normalized if unicodedata.category(char) != "Mn"
+    )
+    return f"%{normalized}%"
 
 
 def _exclude_internal_transfers():
@@ -692,6 +717,13 @@ class FinanceRepository:
         search: Optional[str] = None,
         status: Optional[str] = None,
         limit: int = 200,
+        description: Optional[str] = None,
+        account: Optional[str] = None,
+        payment_method: Optional[str] = None,
+        tx_type: Optional[str] = None,
+        amount_min: Optional[float] = None,
+        amount_max: Optional[float] = None,
+        category_column: Optional[str] = None,
     ) -> List[dict[str, Any]]:
         """Lista lançamentos com filtros opcionais, mais recentes primeiro.
 
@@ -701,6 +733,14 @@ class FinanceRepository:
             search: Substring da descrição ou observações.
             status: "Sim" (POSTED) ou "Não"/"Nao" (PENDING).
             limit: Máximo de itens (o endpoint limita a 500).
+            description: Substring apenas da descrição (filtro de coluna).
+            account: Substring do nome da conta.
+            payment_method: Substring da forma de pagamento.
+            tx_type: Despesa, Receita ou Transferência (aceita sem acento).
+            amount_min: Valor mínimo (inclusive).
+            amount_max: Valor máximo (inclusive).
+            category_column: Filtro de coluna de categoria, combinado em E com
+                `category` (a UI tem os dois controles).
 
         Returns:
             Lançamentos serializados para exibição, com conta e categoria resolvidas.
@@ -721,7 +761,9 @@ class FinanceRepository:
             stmt = stmt.where(Transaction.date >= start_date, Transaction.date < end_date)
 
         if category:
-            stmt = stmt.join(Transaction.category).where(Category.name.ilike(f"%{category}%"))
+            stmt = stmt.join(Transaction.category).where(
+                _unaccented(Category.name).ilike(_like_pattern(category))
+            )
 
         if status:
             if status.lower() == "sim":
@@ -737,6 +779,44 @@ class FinanceRepository:
                     Transaction.notes.ilike(q),
                 )
             )
+
+        if category_column:
+            stmt = stmt.join(Transaction.category).where(
+                _unaccented(Category.name).ilike(_like_pattern(category_column))
+            )
+
+        if description:
+            stmt = stmt.where(
+                _unaccented(Transaction.description).ilike(_like_pattern(description))
+            )
+
+        if account:
+            stmt = stmt.join(Transaction.account).where(
+                _unaccented(Account.name).ilike(_like_pattern(account))
+            )
+
+        if payment_method:
+            stmt = stmt.where(
+                _unaccented(Transaction.payment_method).ilike(
+                    _like_pattern(payment_method)
+                )
+            )
+
+        if tx_type:
+            type_map = {
+                "despesa": TransactionType.EXPENSE,
+                "receita": TransactionType.INCOME,
+                "transferencia": TransactionType.TRANSFER,
+                "transferência": TransactionType.TRANSFER,
+            }
+            mapped = type_map.get(tx_type.strip().lower())
+            if mapped is not None:
+                stmt = stmt.where(Transaction.type == mapped)
+
+        if amount_min is not None:
+            stmt = stmt.where(Transaction.amount >= Decimal(str(amount_min)))
+        if amount_max is not None:
+            stmt = stmt.where(Transaction.amount <= Decimal(str(amount_max)))
 
         stmt = stmt.limit(limit)
         res = await self.session.execute(stmt)

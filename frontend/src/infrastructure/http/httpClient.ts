@@ -35,4 +35,14 @@ export class HttpClient {
   static async delete<T>(url: string): Promise<T> {
     return HttpClient.request<T>(url, { method: 'DELETE' });
   }
+
+  /** Baixa um arquivo binário (ex.: .xlsx) sem passar pelo parser JSON. */
+  static async download(url: string): Promise<Blob> {
+    const res = await fetch(url, { headers: { Accept: 'application/octet-stream' } });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP error! status: ${res.status}`);
+    }
+    return res.blob();
+  }
 }
