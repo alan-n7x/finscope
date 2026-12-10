@@ -919,6 +919,18 @@ h2 {
   position: relative;
 }
 
+/* Corpo arrastável só quando há overflow horizontal: sinaliza o gesto. */
+.table-container:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+.table-container.is-panning,
+.table-container.is-panning * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
 .column-header--dragging {
   opacity: 0.5;
   cursor: grabbing;
