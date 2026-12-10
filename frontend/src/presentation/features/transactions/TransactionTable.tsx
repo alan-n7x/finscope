@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Transaction } from '../../../domain/entities/Transaction';
 import { Badge } from '../../components/ui/Badge';
-import { Search, Pencil, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
+import { Search, Pencil, ArrowUp, ArrowDown, ArrowUpDown, Filter, X } from 'lucide-react';
 import { currentPeriod } from '../../shared/period';
 import { ColumnsMenu } from './ColumnsMenu';
 import { useColumnLayout } from './useColumnLayout';
@@ -68,6 +68,70 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   type SortKey = Exclude<ColumnKey, 'actions'>;
   const [sort, setSort] = useState<{ key: SortKey; direction: 'asc' | 'desc' } | null>(null);
 
+  // Filtros por coluna: estado transitório (não persiste, como a ordenação).
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [columnFilters, setColumnFilters] = useState<Record<string, string>>({});
+  const [amountMin, setAmountMin] = useState('');
+  const [amountMax, setAmountMax] = useState('');
+
+  const normalize = (value: string) =>
+    value
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+  const filterValueFor = (tx: Transaction, key: ColumnKey): string => {
+    switch (key) {
+      case 'description':
+        return tx.description;
+      case 'category':
+        return tx.category;
+      case 'account':
+        return tx.account;
+      case 'payment':
+        return tx.payment_method;
+      case 'type':
+        return tx.type;
+      case 'status':
+        return tx.isPaid() ? 'pago' : 'pendente';
+      default:
+        return '';
+    }
+  };
+
+  const activeFilterCount =
+    Object.values(columnFilters).filter((value) => value.trim() !== '').length +
+    (amountMin !== '' || amountMax !== '' ? 1 : 0);
+
+  const clearColumnFilters = () => {
+    setColumnFilters({});
+    setAmountMin('');
+    setAmountMax('');
+  };
+
+  const filteredTransactions = useMemo(() => {
+    const entries = Object.entries(columnFilters).filter(([, value]) => value.trim() !== '');
+    const min = amountMin.trim() !== '' ? Number(amountMin) : null;
+    const max = amountMax.trim() !== '' ? Number(amountMax) : null;
+    const hasAmount = min !== null || max !== null;
+
+    if (entries.length === 0 && !hasAmount) return transactions;
+
+    return transactions.filter((tx) => {
+      for (const [key, raw] of entries) {
+        const wanted = normalize(raw);
+        const current = normalize(filterValueFor(tx, key as ColumnKey));
+        // Tipo e status são seleção exata; texto é "contém", sem acento.
+        const exact = key === 'type' || key === 'status';
+        if (exact ? current !== wanted : !current.includes(wanted)) return false;
+      }
+      if (min !== null && tx.amount < min) return false;
+      if (max !== null && tx.amount > max) return false;
+      return true;
+    });
+  }, [transactions, columnFilters, amountMin, amountMax]);
+
   const toggleSort = (key: SortKey) => {
     setSort((previous) => {
       if (!previous || previous.key !== key) return { key, direction: 'asc' };
@@ -101,9 +165,9 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
   };
 
   const sortedTransactions = useMemo(() => {
-    if (!sort) return transactions;
+    if (!sort) return filteredTransactions;
     const factor = sort.direction === 'asc' ? 1 : -1;
-    return [...transactions].sort((a, b) => {
+    return [...filteredTransactions].sort((a, b) => {
       const left = sortValue(a, sort.key);
       const right = sortValue(b, sort.key);
       if (typeof left === 'number' && typeof right === 'number') {
@@ -113,7 +177,7 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
         sensitivity: 'base',
       }) * factor;
     });
-  }, [transactions, sort]);
+  }, [filteredTransactions, sort]);
 
   // Rolagem horizontal espelhada: a barra nativa fica na base da tabela, longe
   // demais em tabelas grandes. O espelho fica preso na base da viewport.
@@ -291,6 +355,24 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
               <option value="não">Pendentes</option>
             </select>
 
+            <button
+              type="button"
+              className={`columns-menu-trigger${filtersOpen ? ' filters-trigger--open' : ''}`}
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen((value) => !value)}
+            >
+              <Filter size={16} aria-hidden="true" />
+              <span>Filtros</span>
+              {activeFilterCount > 0 && <span className="columns-menu-badge">{activeFilterCount}</span>}
+            </button>
+
+            {activeFilterCount > 0 && (
+              <button type="button" className="filters-clear" onClick={clearColumnFilters}>
+                <X size={14} aria-hidden="true" />
+                <span>Limpar</span>
+              </button>
+            )}
+
             <ColumnsMenu layout={layout} onToggle={toggle} onMove={move} onReset={reset} />
           </div>
         </div>
@@ -361,6 +443,72 @@ export const TransactionTable: React.FC<TransactionTableProps> = ({
                 );
               })}
             </tr>
+            {filtersOpen && (
+              <tr className="filter-row">
+                {visible.map((key) => (
+                  <th key={key} scope="col">
+                    {key === 'type' ? (
+                      <select
+                        className="column-filter"
+                        aria-label="Filtrar por tipo"
+                        value={columnFilters.type ?? ''}
+                        onChange={(event) =>
+                          setColumnFilters((previous) => ({ ...previous, type: event.target.value }))
+                        }
+                      >
+                        <option value="">Todos</option>
+                        <option value="Despesa">Despesa</option>
+                        <option value="Receita">Receita</option>
+                        <option value="Transferência">Transferência</option>
+                      </select>
+                    ) : key === 'status' ? (
+                      <select
+                        className="column-filter"
+                        aria-label="Filtrar por status"
+                        value={columnFilters.status ?? ''}
+                        onChange={(event) =>
+                          setColumnFilters((previous) => ({ ...previous, status: event.target.value }))
+                        }
+                      >
+                        <option value="">Todos</option>
+                        <option value="pago">Pago</option>
+                        <option value="pendente">Pendente</option>
+                      </select>
+                    ) : key === 'amount' ? (
+                      <span className="column-filter-amount">
+                        <input
+                          type="number"
+                          className="column-filter"
+                          placeholder="mín"
+                          aria-label="Valor mínimo"
+                          value={amountMin}
+                          onChange={(event) => setAmountMin(event.target.value)}
+                        />
+                        <input
+                          type="number"
+                          className="column-filter"
+                          placeholder="máx"
+                          aria-label="Valor máximo"
+                          value={amountMax}
+                          onChange={(event) => setAmountMax(event.target.value)}
+                        />
+                      </span>
+                    ) : key === 'date' || key === 'actions' ? null : (
+                      <input
+                        type="text"
+                        className="column-filter"
+                        placeholder="filtrar"
+                        aria-label={`Filtrar por ${COLUMN_DEFS.find((c) => c.key === key)?.label ?? key}`}
+                        value={columnFilters[key] ?? ''}
+                        onChange={(event) =>
+                          setColumnFilters((previous) => ({ ...previous, [key]: event.target.value }))
+                        }
+                      />
+                    )}
+                  </th>
+                ))}
+              </tr>
+            )}
           </thead>
           <tbody>
             {isLoading ? (
